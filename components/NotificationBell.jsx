@@ -24,19 +24,7 @@ import {
     View,
 } from "react-native";
 import { Text } from "@/components/ui/Typography";
-
-const timeAgo = (value) => {
-    if (!value) return "Just now";
-    const diff = Date.now() - new Date(value).getTime();
-    const min = Math.floor(diff / 60000);
-    if (min < 1) return "Just now";
-    if (min < 60) return `${min}m ago`;
-    const hr = Math.floor(min / 60);
-    if (hr < 24) return `${hr}h ago`;
-    const day = Math.floor(hr / 24);
-    if (day < 7) return `${day}d ago`;
-    return new Date(value).toLocaleDateString();
-};
+import { notificationTime } from "@/lib/notificationTime";
 
 const metaFor = (type, colors) => {
     // Tips look like any other notification, with their own small icon.
@@ -91,7 +79,7 @@ export default function NotificationBell({ iconColor }) {
                     }
                     title={n.title ? `${n.title} ${n.message}` : n.message}
                     numberOfLines={2}
-                    subtitle={timeAgo(n.createdAt)}
+                    subtitle={notificationTime(n.createdAt) || "Just now"}
                     trailing={!n.isRead ? <View style={styles.unreadDot} /> : null}
                 />
             );

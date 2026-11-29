@@ -12,22 +12,27 @@ import { SCREEN_GUTTER } from "@/constants/layout";
 import useKeyboard from "@/hooks/useKeyboard";
 import { api } from "@/lib/api";
 import {
-    approvedStepIds, errText, fillTemplate, OPEN_STATES, runPayload, TEMPLATES, typedDecision,
+    approvedStepIds, errText, fillTemplate, forYouCards, greeting, HINGLISH, OPEN_STATES, readBriefing, runPayload,
+    standingLine, TEMPLATES, typedDecision,
 } from "@/lib/autopilot";
+import { activityHeadline } from "@/lib/autopilotActivity";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
-    ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpLeft, Bell, ChevronDown, Gauge, Globe2, Layers, List, PiggyBank,
-    Plane, Receipt, Scale, ShieldCheck, Sparkles, SquarePen, UserMinus, UserPlus,
+    ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Bell, CheckCircle2, ChevronDown, CircleDollarSign, Clock3,
+    Gauge, Globe2, History, Layers, List, Mail, PiggyBank, Plane, Receipt, Scale, ShieldCheck, Sparkles, SquarePen, Trash2,
+    Undo2, UserMinus, UserPlus, Users,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Loader } from "@/components/Loader";
 import GroupTypeIcon from "@/components/group/GroupTypeIcon";
+import AutopilotIntro from "@/components/autopilot/AutopilotIntro";
 import EditExpenseSheet from "@/components/autopilot/EditExpenseSheet";
 import GroupPickerSheet from "@/components/autopilot/GroupPickerSheet";
+import HistorySheet from "@/components/autopilot/HistorySheet";
 import RunMessage, { Bubble } from "@/components/autopilot/RunMessage";
 import Autopilot3DIcon from "@/components/icons/Autopilot3DIcon";
 
@@ -35,7 +40,9 @@ const STORE = "autopilot.thread.v1";
 const TEMPLATE_ICON = {
     bill: Receipt, skip: UserMinus, exact: Scale, owe: ArrowLeftRight, total: Globe2, recent: List,
     trip: Plane, people: UserPlus, budget: PiggyBank, alert: Bell, check: Gauge,
+    complete: CheckCircle2, statement: Mail, undo: Undo2, remove: Trash2,
 };
+const FOR_YOU_ICON = { waiting: Clock3, owe: Scale, owed: CircleDollarSign, first: Users };
 
 export default function AutopilotScreen() {
     const params = useLocalSearchParams();
@@ -58,6 +65,11 @@ export default function AutopilotScreen() {
     const [busy, setBusy] = useState(false);
     const [picker, setPicker] = useState(false);
     const [editing, setEditing] = useState(null); // { run, step }
+    // What Autopilot knows before you type: where you stand in each group, and earlier requests.
+    const [balances, setBalances] = useState(null);
+    const [history, setHistory] = useState([]);
+    const [historyState, setHistoryState] = useState("loading");
+    const [historyOpen, setHistoryOpen] = useState(false);
     const restored = useRef(false);
     const handled = useRef(new Set());
     const nextId = useRef(1);
@@ -67,6 +79,12 @@ export default function AutopilotScreen() {
     useEffect(() => { if (typeof params.groupId === "string") setCtxId(params.groupId); }, [params.groupId]);
 
     const loadGroups = useCallback(async () => { const { data } = await api.get("/agent/groups"); setGroups(Array.isArray(data) ? data : []); return data; }, []);
+
+    // Side data is a convenience: any of it failing must never block the conversation.
+    const refreshSide = useCallback(() => {
+        api.get("/agent/runs", { timeout: 12000 }).then(({ data }) => { setHistory(Array.isArray(data) ? data : []); setHistoryState("ready"); }).catch(() => setHistoryState((x) => (x === "ready" ? x : "error")));
+        api.get("/balances/summary", { timeout: 12000 }).then(({ data }) => setBalances(data && typeof data === "object" ? data : null)).catch(() => {});
+    }, []);
 
     // Connect, then restore the last conversation from the server (the device only keeps run ids).
     useEffect(() => {
@@ -106,6 +124,14 @@ export default function AutopilotScreen() {
     }, [thread, connection]);
 
     useEffect(() => { requestAnimationFrame(() => scroller.current?.scrollToEnd({ animated: true })); }, [thread, runs, busy]);
+
+    // Balances and history follow the conversation: reload shortly after any run changes state.
+    const statusKey = Object.values(runs).map((r) => `${r._id}:${r.status}`).join(",");
+    useEffect(() => {
+        if (connection !== "ready") return;
+        const timer = setTimeout(refreshSide, statusKey ? 600 : 0);
+        return () => clearTimeout(timer);
+    }, [connection, statusKey, refreshSide]);
 
     // Poll runs still in flight, backing off from 1.5s to 6s; stalled runs stop polling.
     const runningIds = Object.values(runs).filter((r) => ["running", "planning"].includes(r.status) && !r.stale).map((r) => r._id).join(",");
@@ -201,6 +227,33 @@ export default function AutopilotScreen() {
         email: (q, email) => send(email, { answers: [{ ref: q.ref, email }], reuse: true }),
     };
 
+    // Put an earlier request back on screen, replacing the current conversation.
+    const openPastRun = async (runId) => {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const { data } = await api.get(`/agent/runs/${runId}`);
+            if (data.status === "completed") handled.current.add(data._id);
+            setRuns({ [data._id]: data });
+            const a = nextId.current++, b = nextId.current++;
+            setThread([{ id: a, role: "user", text: data.message }, { id: b, role: "agent", runId: data._id }]);
+            if (data.groupId) setCtxId(String(data.groupId));
+        } catch (err) { push({ role: "agent", text: errText(err), error: true }); }
+        finally { setBusy(false); }
+    };
+
+    const openGroup = (groupId) => router.push(`/groups/${groupId}`);
+    // A follow-up offered after a run: questions are sent, changes only fill the box to review.
+    const onNext = (chip, groupId) => {
+        const gid = chip.global ? "" : String(chip.groupId || groupId || ctxId || "");
+        const text = fillTemplate(chip.text, groups.find((g) => g._id === gid)?.name);
+        if (gid && gid !== ctxId) setCtxId(gid);
+        if (chip.kind === "draft") { setInput(text); inputRef.current?.focus?.(); return; }
+        send(text, { groupId: gid || null, parentRunId: null });
+    };
+    const settleIn = (groupId) => { setCtxId(groupId); send("Who owes whom? Show the simplest settle-up", { groupId, parentRunId: null }); };
+    const forYouTap = (card) => (card.do.type === "run" ? openPastRun(card.do.runId) : card.do.type === "settle" ? settleIn(card.do.groupId) : pickStarter(card.do.text));
+
     const saveEdit = (changes) => {
         const { run, step } = editing;
         setEditing(null);
@@ -231,6 +284,13 @@ export default function AutopilotScreen() {
     const ctxGroup = groups.find((g) => g._id === ctxId);
     const nameOf = (runId) => (id) => groups.find((g) => g._id === id)?.name || runs[runId]?.plan?.steps?.find((st) => st.type === "create_group")?.payload.name || "Group";
     const placeholder = openRun?.status === "clarification_required" ? "Reply to Autopilot…" : openRun?.status === "waiting_approval" ? "Approve above, or say what to change…" : "Tell Autopilot what to do…";
+    const brief = useMemo(() => readBriefing({ groups, balances, runs: history }), [groups, balances, history]);
+    const standing = standingLine(brief);
+    const forYou = forYouCards(brief, { ready });
+    const latestRun = [...thread].reverse().map((x) => x.runId && runs[x.runId]).find(Boolean) || null;
+    // Once there is a conversation, the header says what Autopilot is doing right now.
+    const headline = thread.length || busy ? activityHeadline({ connection, busy, run: latestRun }) : null;
+    const toneColor = { busy: colors.primary, wait: colors.warning, ok: colors.success };
     const canSend = ready && !busy && (input.trim().length >= 3 || !!typedDecision(openRun, input));
     const restPad = useRef(new Animated.Value(Math.max(insets.bottom, 10))).current;
     useEffect(() => { restPad.setValue(keyboard.visible ? 8 : Math.max(insets.bottom, 10)); }, [keyboard.visible, insets.bottom, restPad]);
@@ -243,16 +303,46 @@ export default function AutopilotScreen() {
                 <RoundButton flat onPress={() => router.back()} label="Back" size={42}><ArrowLeft size={20} color={colors.text} strokeWidth={2.4} /></RoundButton>
                 <View style={s.titleBox}>
                     <View style={s.titleRow}><Autopilot3DIcon size={24} /><Text style={s.title}>Autopilot</Text></View>
-                    <Text style={s.subtitle} numberOfLines={1}>{connection === "ready" ? (caps?.ai?.mode === "local" ? "Basic mode · you're in control" : "Plan together. You're in control.") : connection === "error" ? "Connection needs a retry" : connection === "disabled" ? "Switched off on this server" : "Connecting securely…"}</Text>
+                    {headline ? (
+                        <View style={s.statusRow}><View style={[s.statusDot, { backgroundColor: toneColor[headline.tone] }]} /><Text style={[s.subtitle, { marginTop: 0, flexShrink: 1 }]} numberOfLines={1}>{headline.text}{ctxGroup ? ` · ${ctxGroup.name}` : ""}</Text></View>
+                    ) : <Text style={s.subtitle} numberOfLines={1}>{connection === "ready" ? (caps?.ai?.mode === "local" ? "Basic mode · you're in control" : "Plan together. You're in control.") : connection === "error" ? "Connection needs a retry" : connection === "disabled" ? "Switched off on this server" : "Connecting securely…"}</Text>}
                 </View>
+                {ready && (
+                    <View>
+                        <RoundButton flat onPress={() => setHistoryOpen(true)} label="Your requests" size={42}><History size={18} color={colors.text} /></RoundButton>
+                        {brief.waiting.length > 0 && <View style={[s.badge, { backgroundColor: colors.warning, borderColor: colors.background }]} />}
+                    </View>
+                )}
                 {thread.length > 0 && <RoundButton flat onPress={reset} label="New chat" size={42} disabled={busy}><SquarePen size={18} color={colors.text} /></RoundButton>}
             </View>
 
             <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {thread.length === 0 && (
                     <View style={s.welcome}>
-                        <Text style={s.hero}>Money stuff,{"\n"}<Text style={{ color: colors.textSecondary }}>a little easier.</Text></Text>
-                        <Text style={s.lead}>Pick a starter and edit it, or type your own in English or Hinglish.</Text>
+                        <Text style={s.greeting}>{greeting()}</Text>
+                        <Text style={s.hero}>Tell me what happened.{"\n"}<Text style={{ color: colors.textSecondary }}>I&apos;ll handle the maths.</Text></Text>
+                        <Text style={s.lead}>{standing ? <Text style={s.standing}>{standing} </Text> : null}Pick a starter and edit it, or type your own in English or Hinglish.</Text>
+
+                        {/* What to do first, worked out from your balances and unfinished plans */}
+                        {forYou.length > 0 && (
+                            <View style={s.forYou}>
+                                <Text style={s.sectionLabel}>For you right now</Text>
+                                {forYou.map((card) => {
+                                    const Icon = FOR_YOU_ICON[card.key] || Sparkles;
+                                    const tint = { wait: colors.warning, owe: colors.error, owed: colors.success, plain: colors.text }[card.tone];
+                                    return (
+                                        <TouchableOpacity key={card.key} onPress={() => forYouTap(card)} disabled={busy || !ready} activeOpacity={0.75} style={[s.card, { backgroundColor: card.tone === "plain" ? t.fill : tint + "14" }]} accessibilityRole="button" accessibilityLabel={card.title}>
+                                            <View style={[s.cardIcon, { backgroundColor: card.tone === "plain" ? t.fillStrong : tint + "22" }]}><Icon size={17} color={tint} /></View>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={s.starterTitle} numberOfLines={1}>{card.title}</Text>
+                                                <Text style={s.starterText} numberOfLines={1}>{card.hint}</Text>
+                                            </View>
+                                            <View style={s.cardAction}><Text style={[s.cardActionText, { color: tint }]}>{card.action}</Text><ArrowUpRight size={14} color={tint} /></View>
+                                        </TouchableOpacity>
+                                    );
+                                })}
+                            </View>
+                        )}
 
                         {/* Starters: a category row, then the real prompts for that category */}
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent} keyboardShouldPersistTaps="handled">
@@ -281,6 +371,14 @@ export default function AutopilotScreen() {
                                 );
                             })}
                         </View>
+                        <Text style={[s.sectionLabel, { marginTop: 14 }]}>Hinglish works too</Text>
+                        <View style={s.hinglish}>
+                            {HINGLISH.map((text) => (
+                                <TouchableOpacity key={text} onPress={() => pickStarter(text)} disabled={busy} style={s.chip} activeOpacity={0.75} accessibilityRole="button">
+                                    <Text style={s.chipText}>{text}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
                         <View style={s.trust}><ShieldCheck size={14} color={colors.textSecondary} /><Text style={s.trustText}>Nothing changes until you approve the plan.</Text></View>
                     </View>
                 )}
@@ -302,7 +400,7 @@ export default function AutopilotScreen() {
                                 run={runs[item.runId]} nameOf={nameOf(item.runId)} superseded={superseded.has(item.runId)} busy={busy}
                                 onDecide={decide} onAnswer={answer} onResume={resume} onCancel={cancel} onRetry={(r) => send(r.message)}
                                 onEdit={features.includes("edit_plan") ? (step) => setEditing({ run: runs[item.runId], step }) : undefined}
-                                onChip={(c) => (c === "Add an expense" ? setInput("Add  paid by me, split equally") : c === "My total balance" ? send("What's my total balance across all groups?", { groupId: null, parentRunId: null }) : send("Who owes whom? Show the simplest settle-up"))}
+                                onNext={onNext} onOpenGroup={openGroup}
                             />
                         )}
                     </View>
@@ -334,8 +432,10 @@ export default function AutopilotScreen() {
                 </View>
             </Animated.View>
 
-            <GroupPickerSheet visible={picker} groups={groups} value={ctxId} onChange={setCtxId} onClose={() => setPicker(false)} />
+            <GroupPickerSheet visible={picker} groups={groups} value={ctxId} onChange={setCtxId} onClose={() => setPicker(false)} balances={balances} />
+            <HistorySheet visible={historyOpen} runs={history} state={historyState} groups={groups} onPick={openPastRun} onClose={() => setHistoryOpen(false)} />
             <EditExpenseSheet step={editing?.step} onClose={() => setEditing(null)} onSave={saveEdit} />
+            <AutopilotIntro />
         </SafeAreaView>
     );
 }
@@ -347,6 +447,18 @@ const getStyles = (colors, t) => StyleSheet.create({
     titleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     title: { fontSize: 20, fontWeight: "700", color: colors.text, letterSpacing: -0.3 },
     subtitle: { fontSize: 12, color: colors.textSecondary, marginTop: 1 },
+    statusRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 1 },
+    statusDot: { width: 7, height: 7, borderRadius: 4 },
+    badge: { position: "absolute", top: 4, right: 4, width: 11, height: 11, borderRadius: 6, borderWidth: 2 },
+    greeting: { fontSize: 11.5, fontWeight: "700", letterSpacing: 1.2, textTransform: "uppercase", color: colors.textSecondary, marginBottom: 10 },
+    standing: { fontWeight: "600", color: colors.text },
+    sectionLabel: { fontSize: 11.5, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: colors.textSecondary },
+    forYou: { marginTop: 20, gap: 8 },
+    card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: R.tile },
+    cardIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+    cardAction: { flexDirection: "row", alignItems: "center", gap: 2 },
+    cardActionText: { fontSize: 12.5, fontWeight: "700" },
+    hinglish: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
     scroll: { paddingHorizontal: SCREEN_GUTTER, paddingTop: 8, paddingBottom: 16, gap: 16 },
     welcome: { paddingTop: 6 },
     hero: { fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9, color: colors.text },

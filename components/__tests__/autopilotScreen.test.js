@@ -58,6 +58,38 @@ test("a plan shows its amount on the Approve button; typing “haan” approves 
   await until(() => hasText("Done, and verified against your ledger."));
 });
 
+test("after creating a group it offers to open it, and suggests what comes next", async () => {
+  const gid = "e".repeat(24);
+  const r = run("d".repeat(24), [{ id: "step_1", type: "create_group", title: "Create group “Goa Trip”", requiresApproval: true, payload: { name: "Goa Trip", currency: "INR", groupType: "trip" } }]);
+  mockPost.mockImplementation((url) => Promise.resolve({ data: url === "/agent/runs" ? r : { ...r, status: "completed", groupId: gid, results: [{ stepId: "step_1", verified: true, groupId: gid, recordId: gid, href: `/groups/${gid}` }] } }));
+  await mount();
+  await say("Create group Goa Trip");
+  await until(() => hasText("Approve changes"));
+  await press(byText("Approve changes"));
+  await until(() => hasText("Open Goa Trip"));
+  await press(byLabel("Open group"));
+  expect(require("expo-router").router.push).toHaveBeenCalledWith(`/groups/${gid}`);
+  // A change only fills the box; nothing more is sent.
+  const sent = mockPost.mock.calls.length;
+  await press(byText("Set a budget"));
+  expect(byLabel("Message Autopilot").props.value).toBe("Set a budget of 25000 for Goa Trip");
+  expect(mockPost.mock.calls.length).toBe(sent);
+});
+
+test("it opens already informed: where you stand, and a plan that is waiting", async () => {
+  const waiting = run("f".repeat(24), [expenseStep(90000)], { message: "Dinner 900 paid by me" });
+  mockGet.mockImplementation((url) => Promise.resolve({ data:
+    url === "/agent/groups" ? [{ _id: "g".repeat(24), name: "Flat", groupType: "roommate", settings: { currency: "INR" } }]
+      : url === "/agent/runs" ? [{ _id: waiting._id, status: "waiting_approval", message: waiting.message, createdAt: new Date().toISOString() }]
+        : url === "/balances/summary" ? { perGroup: { ["g".repeat(24)]: -450 }, totalOwed: 0, totalOwe: 450 }
+          : url === `/agent/runs/${waiting._id}` ? waiting : { enabled: true, features: ["edit_plan"], ai: { mode: "ai" } } }));
+  await mount();
+  await until(() => hasText("You're in 1 group. You owe ₹450. "));
+  expect(hasText("Settle up in Flat")).toBe(true);
+  await press(byLabel("One plan is waiting for you"));
+  await until(() => hasText("Approve ₹900"));
+});
+
 test("deletes need the red button: typing yes is refused", async () => {
   const r = run("b".repeat(24), [{ id: "step_1", action: 0, type: "delete_group", title: "Delete group “Flat” permanently", requiresApproval: true, payload: { groupId: "g".repeat(24), name: "Flat", currency: "INR", impact: { members: 3, expenses: 4, totalMinor: 500000 } } }]);
   mockPost.mockImplementation(() => Promise.resolve({ data: r }));

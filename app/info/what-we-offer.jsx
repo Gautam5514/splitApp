@@ -1,5 +1,4 @@
 import { IconCircle, PillButton, ScreenHeader, SectionLabel, useDesign } from "@/components/ui/Design";
-import CoinIcon from "@/components/icons/CoinIcon";
 import { Text } from "@/components/ui/Typography";
 import { SCREEN_GUTTER } from "@/constants/layout";
 import { useBottomSpacing } from "@/hooks/useSafeSpacing";
@@ -84,10 +83,7 @@ export default function WhatWeOfferScreen() {
                                 <Text style={styles.itemTitle}>{tier.name}</Text>
                                 <Text style={styles.itemDesc}>{tier.perk}</Text>
                             </View>
-                            <View style={styles.tierCoins}>
-                                <CoinIcon size={18} />
-                                <Text style={styles.tierCoinsText}>{tier.coins}</Text>
-                            </View>
+                            <Text style={styles.tierCoinsText}>{tier.coins} coins</Text>
                         </View>
                     ))}
                 </View>
@@ -112,7 +108,6 @@ const getStyles = (colors) => StyleSheet.create({
     itemTitle: { fontSize: 16, fontWeight: "600", color: colors.text, letterSpacing: -0.2 },
     itemDesc: { fontSize: 14, lineHeight: 21, color: colors.textSecondary },
     tier: { flexDirection: "row", alignItems: "center", gap: 14 },
-    tierCoins: { flexDirection: "row", alignItems: "center", gap: 5 },
     tierCoinsText: { fontSize: 15, fontWeight: "700", color: colors.text },
     cta: { marginHorizontal: SCREEN_GUTTER, marginTop: 2 },
 });

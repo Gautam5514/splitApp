@@ -5,8 +5,10 @@
 import { PillButton, useDesign } from "@/components/ui/Design";
 import { Text, TextInput } from "@/components/ui/Typography";
 import { R } from "@/constants/design";
-import { initials, isDeletePlan, isStalled, money, planCurrency, planTotal, STATUS_LABEL } from "@/lib/autopilot";
-import { AlertTriangle, Check, Mail, PiggyBank, RotateCcw, Trash2 } from "lucide-react-native";
+import { isAnswerOnly, isDeletePlan, isStalled, money, nextActions, planCurrency, planTotal, STAGES, stageFor, STATUS_LABEL } from "@/lib/autopilot";
+import { runActivity } from "@/lib/autopilotActivity";
+import PersonAvatar from "@/components/autopilot/PersonAvatar";
+import { AlertTriangle, ArrowUpRight, Check, ChevronDown, ChevronUp, Mail, PiggyBank, RotateCcw, Trash2 } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Loader } from "@/components/Loader";
@@ -39,7 +41,7 @@ function Question({ q, busy, onPick, onEmail, s, colors }) {
             <Bubble>{q.text}</Bubble>
             {q.options.length > 0 && !emailMode && q.options.map((o, i) => (
                 <TouchableOpacity key={o.value} onPress={() => onPick(q, o)} disabled={busy} activeOpacity={0.75} style={s.option} accessibilityRole="button" accessibilityLabel={o.label}>
-                    {q.kind === "person" && <View style={[s.optionAvatar, { backgroundColor: ["#0891B2", "#8B5CF6", "#F59E0B", "#10B981"][i % 4] }]}><Text style={s.optionAvatarText}>{initials(o.label)}</Text></View>}
+                    {q.kind === "person" && <PersonAvatar id={o.value} name={o.label} index={i} size={30} />}
                     <View style={{ flex: 1 }}>
                         <Text style={s.optionLabel} numberOfLines={1}>{o.label}</Text>
                         {o.hint ? <Text style={s.optionHint} numberOfLines={1}>{o.hint}</Text> : null}
@@ -60,7 +62,39 @@ function Question({ q, busy, onPick, onEmail, s, colors }) {
     );
 }
 
-export default function RunMessage({ run, nameOf, superseded, busy, onDecide, onAnswer, onResume, onCancel, onChip, onRetry, onEdit }) {
+// Five thin segments: Understand, Plan, Review, Execute, Verify.
+function Stages({ status, s, colors }) {
+    const { at, tone } = stageFor(status);
+    const live = { active: colors.primary, done: colors.success, warn: colors.warning, bad: colors.error }[tone];
+    return (
+        <View style={s.stages} accessibilityLabel={`Stage ${Math.min(at + 1, 5)} of 5: ${STAGES[Math.min(at, 4)]}`}>
+            {STAGES.map((name, i) => <View key={name} style={[s.stageBar, i < at && { backgroundColor: tone === "done" ? colors.success : colors.primary }, i === at && { backgroundColor: live }]} />)}
+        </View>
+    );
+}
+
+// What Autopilot did for this request, step by step. Folded away until asked for.
+function Activity({ run, s, colors }) {
+    const [open, setOpen] = useState(false);
+    const items = runActivity(run);
+    const tint = { done: colors.success, now: colors.primary, wait: colors.warning, bad: colors.error };
+    const Arrow = open ? ChevronUp : ChevronDown;
+    return (
+        <View style={{ gap: 8 }}>
+            <TouchableOpacity onPress={() => setOpen((o) => !o)} style={s.inline} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="What Autopilot did" accessibilityState={{ expanded: open }}>
+                <Text style={s.muted}>What Autopilot did</Text><Arrow size={14} color={colors.textSecondary} />
+            </TouchableOpacity>
+            {open && items.map((item) => (
+                <View key={item.id} style={s.actRow}>
+                    <View style={[s.actDot, item.state === "todo" ? { borderWidth: 1, borderColor: colors.textSecondary } : { backgroundColor: tint[item.state] }]} />
+                    <Text style={[s.actText, item.state === "todo" && { color: colors.textSecondary }, item.state === "bad" && { color: colors.error }]}>{item.text}</Text>
+                </View>
+            ))}
+        </View>
+    );
+}
+
+export default function RunMessage({ run, nameOf, superseded, busy, onDecide, onAnswer, onResume, onCancel, onNext, onOpenGroup, onRetry, onEdit }) {
     const { colors, t } = useDesign();
     const s = getStyles(colors, t);
     const status = run.status;
@@ -80,6 +114,15 @@ export default function RunMessage({ run, nameOf, superseded, busy, onDecide, on
     const plain = (plan?.clarifications || []).filter((c) => !asked.has(c));
     const del = isDeletePlan(run);
     const total = planTotal(run);
+    const answerOnly = isAnswerOnly(run);
+    const next = ["completed", "partial_success"].includes(status) ? nextActions(run) : null;
+    const openGroup = next?.groupId && onOpenGroup ? (
+        <PillButton
+            label={`Open ${nameOf(next.groupId)}`} accessibilityLabel="Open group" variant={answerOnly ? "secondary" : "primary"}
+            icon={<ArrowUpRight size={16} color={answerOnly ? colors.text : t.onInk} />}
+            onPress={() => onOpenGroup(next.groupId)} style={[s.openGroup, answerOnly && s.openGroupQuiet]}
+        />
+    ) : null;
     return (
         <View style={{ gap: 10 }}>
             {run.ai?.degraded && OPEN(status) && (
@@ -93,7 +136,8 @@ export default function RunMessage({ run, nameOf, superseded, busy, onDecide, on
             )}
             {plan?.steps?.length > 0 && (
                 <>
-                    <Text style={s.stage}>{STATUS_LABEL[status] || status}</Text>
+                    {/* A question that only reads the ledger gets an answer, without the plan pipeline around it */}
+                    {!answerOnly && <View style={{ gap: 6 }}><Text style={s.stage}>{STATUS_LABEL[status] || status}</Text><Stages status={status} s={s} colors={colors} /></View>}
                     <PlanSteps run={run} groupName={nameOf} running={status === "running"} busy={busy} onEdit={onEdit} />
                 </>
             )}
@@ -118,10 +162,17 @@ export default function RunMessage({ run, nameOf, superseded, busy, onDecide, on
             )}
             {status === "completed" && (
                 <View style={{ gap: 8 }}>
-                    <View style={s.inline}><Check size={16} color={colors.success} /><Text style={[s.doneText, { color: colors.success }]}>Done, and verified against your ledger.</Text></View>
-                    <View style={s.row}>{["Who owes whom?", "My total balance", "Add an expense"].map((c) => <Chip key={c} label={c} onPress={() => onChip(c)} s={s} />)}</View>
+                    {!answerOnly && <View style={s.inline}><Check size={16} color={colors.success} /><Text style={[s.doneText, { color: colors.success }]}>Done, and verified against your ledger.</Text></View>}
+                    {openGroup}
+                    {next.chips.length > 0 && (
+                        <>
+                            <Text style={s.nextLabel}>Next</Text>
+                            <View style={s.row}>{next.chips.map((c) => <Chip key={c.key} label={c.label} onPress={() => onNext(c, next.groupId)} disabled={busy} s={s} />)}</View>
+                        </>
+                    )}
                 </View>
             )}
+            {status === "partial_success" && openGroup}
             {run.error ? <Bubble tone="error">{run.error}</Bubble> : null}
             {status === "running" && stalled && (
                 <View style={{ gap: 8 }}>
@@ -136,6 +187,7 @@ export default function RunMessage({ run, nameOf, superseded, busy, onDecide, on
                     {status === "failed" && !run.plan && <Chip label="Try again" onPress={() => onRetry(run)} disabled={busy} s={s} />}
                 </View>
             )}
+            {plan?.steps?.length > 0 && !answerOnly && !["waiting_approval", "clarification_required"].includes(status) && <Activity run={run} s={s} colors={colors} />}
             {["rejected", "cancelled"].includes(status) && (
                 <Text style={s.muted}>{STATUS_LABEL[status]}. {run.results?.length ? `${run.results.length} completed step${run.results.length === 1 ? " remains" : "s remain"} saved.` : "No changes were made."}</Text>
             )}
@@ -176,4 +228,12 @@ const getStyles = (colors, t) => StyleSheet.create({
     approveTitle: { fontSize: 15, fontWeight: "700", color: colors.text },
     approveSub: { fontSize: 12.5, lineHeight: 18, color: colors.textSecondary, marginBottom: 10 },
     doneText: { fontSize: 14, fontWeight: "600" },
+    stages: { flexDirection: "row", gap: 5 },
+    stageBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: t.fillStrong },
+    openGroup: { height: 48, alignSelf: "stretch" },
+    openGroupQuiet: { backgroundColor: t.fillStrong, borderWidth: 0, shadowOpacity: 0, elevation: 0 },
+    nextLabel: { fontSize: 11.5, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase", color: colors.textSecondary, marginTop: 4 },
+    actRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+    actDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
+    actText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: colors.text },
 });

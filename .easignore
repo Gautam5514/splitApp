@@ -13,6 +13,9 @@ web-build/
 expo-env.d.ts
 
 # Native
+# generated native folders: EAS recreates them from app.json
+/ios
+/android
 .kotlin/
 *.orig.*
 *.jks

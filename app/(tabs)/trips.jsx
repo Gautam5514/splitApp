@@ -8,7 +8,10 @@ import { Block, PillButton, PillInput, RoundButton, Segmented } from "@/componen
 import AutopilotButton from "@/components/autopilot/AutopilotButton";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import OfflineBanner from "@/components/offline/OfflineBanner";
+import { useOnReconnect } from "@/hooks/useOffline";
 import { api } from "@/lib/api";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRealtime } from "@/lib/useRealtime";
 import { router } from "expo-router";
 import { getGroupIcon } from "@/lib/groupIcons";
@@ -81,6 +84,23 @@ export default function TripsPage() {
         setNetByGroup(next);
     };
 
+    // The last saved group list. True if there was one.
+    const showSaved = async () => {
+        try {
+            const [list, me] = await Promise.all(
+                ["groups_cache_v1", "me_cache_v1"].map(async (k) => JSON.parse(await AsyncStorage.getItem(k)))
+            );
+            const myId = me?._id || me?.id;
+            if (myId) setUserId((v) => v || myId);
+            if (!Array.isArray(list) || !list.length) return false;
+            setGroups((v) => (v.length ? v : list));
+            setLoading(false);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+
     const fetchMeAndGroups = useCallback(async ({ silent = false } = {}) => {
         try {
             // Skeleton only on the very first load - a refresh (after completing,
@@ -96,11 +116,14 @@ export default function TripsPage() {
 
             const allGroups = Array.isArray(groupsRes?.data) ? groupsRes.data : [];
             setGroups(allGroups);
+            AsyncStorage.setItem("groups_cache_v1", JSON.stringify(allGroups)).catch(() => {});
             loadNets(allGroups, id); // not awaited: rows fill in when balances arrive
         } catch (err) {
             console.warn("Failed to fetch groups:", err?.message || err);
+            // Offline, show the saved list; the error only matters if there is none.
+            const saved = await showSaved();
             // A background live refresh must not pop an error over the screen.
-            if (!silent) Alert.alert("Error", "Failed to load groups. Please try again.");
+            if (!silent && !saved) Alert.alert("Error", "Failed to load groups. Please try again.");
         } finally {
             loadedOnceRef.current = true;
             setLoading(false);
@@ -110,8 +133,11 @@ export default function TripsPage() {
 
     useEffect(() => {
         if (!token) return;
+        showSaved(); // paint at once, then refresh
         fetchMeAndGroups();
     }, [token, fetchMeAndGroups]);
+
+    useOnReconnect(() => { if (token) fetchMeAndGroups({ silent: true }); });
 
     // Live: any change in any of my groups (new expense, member, completed,
     // created/deleted - from web or another phone) refreshes the list.
@@ -275,6 +301,8 @@ export default function TripsPage() {
                         </RoundButton>
                     </View>
                 </View>
+
+                <OfflineBanner />
 
                 {/* Group invites waiting for my yes / no */}
                 <PendingInvitesList compact onChanged={fetchMeAndGroups} refreshKey={refreshTick} />

@@ -2,7 +2,6 @@ import { useTheme } from "@/context/ThemeContext";
 import { SCREEN_GUTTER } from "@/constants/layout";
 import { R, TYPE } from "@/constants/design";
 import { Loader } from "@/components/Loader";
-import CoinIcon from "@/components/icons/CoinIcon";
 import { PillButton, SectionLabel, useDesign } from "@/components/ui/Design";
 import { api } from "@/lib/api";
 import { WEB_URL } from "@/lib/config";
@@ -158,7 +157,6 @@ export default function ReferralSection({ refreshKey = 0 }) {
                         <Text style={styles.walletLabel}>Coin balance</Text>
                         <Text style={styles.walletAmount}>{coins ?? 0}</Text>
                     </View>
-                    <CoinIcon size={64} />
                 </View>
 
                 <View style={styles.walletDivider} />

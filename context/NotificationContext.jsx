@@ -96,7 +96,8 @@ export function NotificationProvider({ children }) {
             seenRef.current.add(key);
             setTimeout(() => seenRef.current.delete(key), 3500);
 
-            setNotifications((prev) => [notif, ...prev]);
+            // Every notification carries when it arrived; stamp a live one that came without it.
+            setNotifications((prev) => [notif.createdAt ? notif : { ...notif, createdAt: new Date().toISOString() }, ...prev]);
             setHasUnread(true);
         };
 

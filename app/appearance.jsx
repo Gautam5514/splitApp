@@ -1,5 +1,4 @@
 import { IconCircle, ListRow, ScreenHeader, SectionLabel, useDesign } from "@/components/ui/Design";
-import CoinIcon from "@/components/icons/CoinIcon";
 import { Text } from "@/components/ui/Typography";
 import { R, TYPE } from "@/constants/design";
 import { SCREEN_GUTTER } from "@/constants/layout";
@@ -148,10 +147,7 @@ export default function AppearanceScreen() {
                 <SectionLabel
                     line
                     right={coins != null ? (
-                        <View style={styles.coinsRight}>
-                            <CoinIcon size={16} />
-                            <Text style={styles.headRight}>{coins} {coins === 1 ? "coin" : "coins"}</Text>
-                        </View>
+                        <Text style={styles.headRight}>{coins} {coins === 1 ? "coin" : "coins"}</Text>
                     ) : null}
                 >
                     Accent colour
@@ -240,7 +236,6 @@ const getStyles = (colors, t) => StyleSheet.create({
     // Rows sit straight on the canvas under a lined heading (no cards)
     group: { marginBottom: 12 },
     row: { paddingVertical: 8 },
-    coinsRight: { flexDirection: "row", alignItems: "center", gap: 5 },
     headRight: { ...TYPE.secondary, color: colors.textSecondary },
     swatch: {
         width: 40, height: 40, borderRadius: 20,

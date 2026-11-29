@@ -19,7 +19,12 @@ import AutopilotButton from "@/components/autopilot/AutopilotButton";
 import { useAuth } from "@/context/AuthContext";
 import GroupAvatarSheet from "@/components/group/GroupAvatarSheet";
 import TierBadge from "@/components/ui/TierBadge";
+import OfflineBanner from "@/components/offline/OfflineBanner";
+import PendingExpenses from "@/components/offline/PendingExpenses";
+import { useOnReconnect, useOnSynced } from "@/hooks/useOffline";
 import { api } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/offline";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRealtime } from "@/lib/useRealtime";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -108,9 +113,15 @@ export default function GroupDetailPage() {
     const [showMenu, setShowMenu] = useState(false);
     const [showMembers, setShowMembers] = useState(false);
     const [showAllExpenses, setShowAllExpenses] = useState(false);
+    const [editingPending, setEditingPending] = useState(null);
+    const [expensesFailed, setExpensesFailed] = useState(false);
+    const [balancesFailed, setBalancesFailed] = useState(false);
+    // Which parts the server has answered; a saved copy never overwrites them.
+    const fromServer = useRef({});
 
     const handleCloseExpenseModal = () => {
         setShowExpenseModal(false);
+        setEditingPending(null);
         setPrefillDesc("");
         setPrefillCat("general");
     };
@@ -122,9 +133,11 @@ export default function GroupDetailPage() {
             // Skeleton only until the group first arrives; refreshes keep the screen.
             if (!hasGroupRef.current) setLoading(true);
             const res = await api.get(`/groups/${groupId}`);
+            fromServer.current.group = true;
             setGroup(res.data);
             hasGroupRef.current = true;
             setLoadError(null);
+            writeCache(`group:${groupId}`, res.data);
         } catch (e) {
             console.error(
                 "Failed to load group details:",
@@ -132,7 +145,15 @@ export default function GroupDetailPage() {
                 e?.response?.status,
                 e?.response?.data || e?.message
             );
-            setLoadError(e?.response?.status === 404 ? "notfound" : "network");
+            const status = e?.response?.status;
+            if (status === 403 || status === 404) {
+                // Deleted, or no longer a member: drop the saved copy too.
+                fromServer.current.group = true;
+                hasGroupRef.current = false;
+                setGroup(null);
+                writeCache(`group:${groupId}`, null);
+            }
+            setLoadError(status === 404 ? "notfound" : "network");
         } finally {
             setLoading(false);
         }
@@ -141,9 +162,13 @@ export default function GroupDetailPage() {
     const fetchExpenses = async () => {
         try {
             const res = await api.get(`/expenses/${groupId}`);
+            fromServer.current.expenses = true;
             setExpenses(res.data);
+            setExpensesFailed(false);
+            writeCache(`expenses:${groupId}`, res.data);
         } catch {
             console.error("Failed to fetch expenses");
+            setExpensesFailed(true);
         } finally {
             setExpensesLoaded(true);
         }
@@ -152,10 +177,13 @@ export default function GroupDetailPage() {
     const fetchBalances = async () => {
         try {
             const res = await api.get(`/balances/${groupId}`);
+            fromServer.current.balances = true;
             setBalances(res.data);
+            setBalancesFailed(false);
+            writeCache(`balances:${groupId}`, res.data);
         } catch {
             console.error("Failed to fetch balances");
-            setBalances((b) => b ?? { balances: [], suggestions: [] });
+            setBalancesFailed(true); // unknown is not the same as "all settled"
         }
     };
 
@@ -164,7 +192,7 @@ export default function GroupDetailPage() {
             const res = await api.get("/users/me");
             setUserId(res?.data?._id || res?.data?.id || null);
         } catch {
-            setUserId(null);
+            // Keep whoever the saved copy said we are.
         }
     };
 
@@ -172,7 +200,9 @@ export default function GroupDetailPage() {
     const fetchSummary = async () => {
         try {
             const res = await api.get(`/groups/${groupId}/summary`);
+            fromServer.current.summary = true;
             setSummary(res.data);
+            writeCache(`summary:${groupId}`, res.data);
         } catch {
             // Non-critical: the card stays in its loading state.
         }
@@ -239,6 +269,42 @@ export default function GroupDetailPage() {
         fetchPendingMembers();
     }, [groupId, token, authLoading]);
 
+    // Paint the last saved copy straight away (and keep it when offline).
+    const showSaved = async () => {
+        const [savedGroup, savedExpenses, savedBalances, savedSummary] = await Promise.all(
+            ["group", "expenses", "balances", "summary"].map((k) => readCache(`${k}:${groupId}`))
+        );
+        let fallback = savedGroup;
+        let me = null;
+        try {
+            me = JSON.parse(await AsyncStorage.getItem("me_cache_v1"));
+            // Never opened before: the group list already has its members.
+            if (!fallback) {
+                const list = JSON.parse(await AsyncStorage.getItem("groups_cache_v1")) || [];
+                fallback = list.find((x) => String(x._id) === String(groupId)) || null;
+            }
+        } catch {
+            // A damaged saved copy is the same as none.
+        }
+        const myId = me?._id || me?.id;
+        if (myId) setUserId((v) => v || myId);
+        const server = fromServer.current;
+        if (savedExpenses && !server.expenses) { setExpenses(savedExpenses); setExpensesLoaded(true); }
+        if (savedBalances && !server.balances) setBalances(savedBalances);
+        if (savedSummary && !server.summary) setSummary(savedSummary);
+        if (fallback && !server.group) {
+            setGroup(fallback);
+            hasGroupRef.current = true;
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (authLoading || !groupId || !token) return;
+        fromServer.current = {};
+        showSaved();
+    }, [groupId, token, authLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // Live refresh: any change in this group (new expense, settlement, member
     // change), from anyone or from this user on another device, pushes a
     // "groupUpdate" event so the screen never goes stale.
@@ -269,6 +335,14 @@ export default function GroupDetailPage() {
         fetchSummary();
         fetchPendingMembers();
     };
+
+    useOnReconnect(() => { if (groupId && token) retryLoad(); });
+    useOnSynced((item) => {
+        if (item.groupId !== String(groupId)) return;
+        fetchExpenses();
+        fetchBalances();
+        fetchSummary();
+    });
 
     const handleRemove = (memberId, memberName) => {
         Alert.alert(
@@ -538,18 +612,22 @@ export default function GroupDetailPage() {
                     onEditLook={() => setShowIconPicker(true)}
                 />
 
+                <OfflineBanner message="Offline · balances exclude unsynced expenses" />
+
                 {/* 2 · The one main action (+ who's in the group) */}
                 <View style={styles.quickRow}>
-                    <TouchableOpacity
-                        onPress={() => setShowExpenseModal(true)}
-                        activeOpacity={0.85}
-                        accessibilityRole="button"
-                        accessibilityLabel="Add Expense"
-                        style={styles.addExpenseBtn}
-                    >
-                        <Plus size={19} color={t.onInk} strokeWidth={2.8} />
-                        <Text style={styles.addExpenseText}>Add Expense</Text>
-                    </TouchableOpacity>
+                    {!group.isCompleted && (
+                        <TouchableOpacity
+                            onPress={() => setShowExpenseModal(true)}
+                            activeOpacity={0.85}
+                            accessibilityRole="button"
+                            accessibilityLabel="Add Expense"
+                            style={styles.addExpenseBtn}
+                        >
+                            <Plus size={19} color={t.onInk} strokeWidth={2.8} />
+                            <Text style={styles.addExpenseText}>Add Expense</Text>
+                        </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                         onPress={() => setShowMembers(true)}
@@ -587,7 +665,7 @@ export default function GroupDetailPage() {
                 )}
 
                 {/* 3 · Who pays whom (only shows when something is unsettled) */}
-                <GroupBalanceSection
+                {balancesFailed && !balances ? null : <GroupBalanceSection
                     sections="settle"
                     currency={currency}
                     groupName={group.name}
@@ -599,9 +677,16 @@ export default function GroupDetailPage() {
                     onConfirmSettlement={handleConfirmSettlement}
                     onRejectSettlement={handleRejectSettlement}
                     onCancelSettlement={handleCancelSettlement}
-                />
+                />}
 
                 <StatementCard groupId={groupId} isCreator={isCreator} reloadKey={group.isCompleted ? 1 : 0} />
+
+                {/* Saved on this phone, not on the server yet */}
+                <PendingExpenses
+                    groupId={groupId}
+                    knownIds={new Set(expenses.map((e) => e.clientId).filter(Boolean))}
+                    onEdit={(item) => { setEditingPending(item); setShowExpenseModal(true); }}
+                />
 
                 {/* 4 · Expenses, newest first */}
                 <SectionLabel
@@ -618,9 +703,11 @@ export default function GroupDetailPage() {
                         <IconCircle size={48} tint={t.fillStrong}>
                             <Receipt size={22} color={colors.primary} />
                         </IconCircle>
-                        <Text style={styles.emptyTitle}>No expenses yet</Text>
+                        <Text style={styles.emptyTitle}>{expensesFailed ? "Couldn't load expenses" : "No expenses yet"}</Text>
                         <Text style={styles.emptyText}>
-                            Tap Add Expense and we&apos;ll split the bill for you.
+                            {expensesFailed
+                                ? "They'll appear when you're back online. You can still add one now."
+                                : "Tap Add Expense and we'll split the bill for you."}
                         </Text>
                     </Block>
                 ) : (
@@ -733,6 +820,7 @@ export default function GroupDetailPage() {
                 <AddExpenseModal
                     group={group}
                     meId={userId}
+                    editing={editingPending}
                     initialDescription={prefillDesc}
                     initialCategory={prefillCat}
                     onClose={handleCloseExpenseModal}

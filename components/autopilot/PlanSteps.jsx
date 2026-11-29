@@ -6,7 +6,8 @@
 import { IconCircle, useDesign } from "@/components/ui/Design";
 import { Text } from "@/components/ui/Typography";
 import { R } from "@/constants/design";
-import { money, initials, READ_STEPS, DELETE_STEPS } from "@/lib/autopilot";
+import { money, READ_STEPS, DELETE_STEPS } from "@/lib/autopilot";
+import PersonAvatar from "@/components/autopilot/PersonAvatar";
 import { router } from "expo-router";
 import {
     AlertTriangle, ArrowRight, Bell, CheckCircle2, CircleDashed, Globe2, List, Mail, PiggyBank,
@@ -15,7 +16,7 @@ import {
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { Loader } from "@/components/Loader";
 
-const ICONS = { create_group: Users, add_members: UserPlus, set_group_budget: PiggyBank, create_expense: Receipt, monitor_budget: Bell, read_summary: Scale, read_overall: Globe2, list_expenses: List, delete_expense: Trash2, delete_group: Trash2 };
+const ICONS = { create_group: Users, add_members: UserPlus, set_group_budget: PiggyBank, create_expense: Receipt, monitor_budget: Bell, read_summary: Scale, read_overall: Globe2, list_expenses: List, delete_expense: Trash2, delete_group: Trash2, complete_group: CheckCircle2, send_statement: Mail };
 const PEOPLE_COLORS = ["#0891B2", "#8B5CF6", "#F59E0B", "#10B981", "#EC4899", "#3B82F6", "#EF4444", "#14B8A6"];
 const SPLIT_LABEL = { equal: "split equally", exact: "exact shares", shares: "by the group's shares", percent: "by the group's percentages" };
 const PERSON = {
@@ -26,14 +27,6 @@ const PERSON = {
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const shortDate = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
-function Avatar({ name, index, size = 30 }) {
-    return (
-        <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: PEOPLE_COLORS[index % PEOPLE_COLORS.length], alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ color: "#fff", fontSize: size * 0.38, fontWeight: "700" }}>{initials(name)}</Text>
-        </View>
-    );
-}
-
 function Splits({ splits, total, currency, s }) {
     return (
         <View style={s.inner}>
@@ -42,7 +35,7 @@ function Splits({ splits, total, currency, s }) {
             </View>
             {splits.map((x, i) => (
                 <View key={x.memberId} style={s.row}>
-                    <Avatar name={x.name} index={i} />
+                    <PersonAvatar id={x.memberId} name={x.name} index={i} />
                     <Text style={s.rowName} numberOfLines={1}>{x.name}</Text>
                     <Text style={s.rowMeta}>{total ? Math.round((x.shareMinor / total) * 100) : 0}%</Text>
                     <Text style={s.rowAmount}>{money(x.shareMinor, currency)}</Text>
@@ -72,7 +65,7 @@ function Insights({ result, currency, s, colors }) {
                     <View style={s.inline}><CheckCircle2 size={16} color={colors.success} /><Text style={s.rowName}>Everyone is settled up.</Text></View>
                 ) : balances.map((b, i) => (
                     <View key={b.id} style={s.row}>
-                        <Avatar name={b.name} index={i} />
+                        <PersonAvatar id={b.id} name={b.name} index={i} />
                         <Text style={s.rowName} numberOfLines={1}>{b.name}</Text>
                         <Text style={[s.rowAmount, { color: b.v > 0 ? colors.success : colors.error }]}>{b.v > 0 ? "gets back " : "owes "}{money(Math.abs(b.v), currency)}</Text>
                     </View>
@@ -83,8 +76,10 @@ function Insights({ result, currency, s, colors }) {
                     <Text style={s.innerTitle}>Simplest way to settle (suggestion only)</Text>
                     {result.settlements.map((x, i) => (
                         <View key={i} style={s.row}>
+                            <PersonAvatar id={x.from} name={name(x.from)} index={i} size={22} />
                             <Text style={s.rowStrong} numberOfLines={1}>{name(x.from)}</Text>
                             <ArrowRight size={14} color={colors.textSecondary} />
+                            <PersonAvatar id={x.to} name={name(x.to)} index={i + 1} size={22} />
                             <Text style={[s.rowStrong, { flex: 1 }]} numberOfLines={1}>{name(x.to)}</Text>
                             <Text style={s.rowAmount}>{money(Math.round(x.amount * 100), currency)}</Text>
                         </View>
@@ -214,7 +209,7 @@ export default function PlanSteps({ run, groupName, running, onEdit, busy }) {
                                     const m = PERSON[x.status] || PERSON.invite;
                                     return (
                                         <View key={x.userId || x.email || k} style={s.row}>
-                                            <Avatar name={x.name || x.email} index={k + 1} />
+                                            <PersonAvatar id={x.userId} name={x.name || x.email} index={k + 1} />
                                             <Text style={s.rowName} numberOfLines={1}>{x.name || x.email}</Text>
                                             <m.Icon size={13} color={colors.textSecondary} />
                                             <Text style={s.rowMeta}>{m.label}</Text>
@@ -234,11 +229,6 @@ export default function PlanSteps({ run, groupName, running, onEdit, busy }) {
                         {step.type === "read_overall" && result?.overall && <Overall overall={result.overall} s={s} colors={colors} />}
                         {step.type === "list_expenses" && result?.expenses && <ExpenseList expenses={result.expenses} currency={p.currency} s={s} />}
                         {isRead && !result && <Text style={[s.note, { marginTop: 8 }]}>Makes no changes.</Text>}
-                        {result?.href && !isRead && step.type !== "delete_group" && result.href.startsWith("/groups/") && (
-                            <TouchableOpacity onPress={() => router.push(result.href)} style={s.link} activeOpacity={0.7}>
-                                <Text style={s.linkText}>Open group</Text><ArrowRight size={13} color={colors.primary} />
-                            </TouchableOpacity>
-                        )}
                     </View>
                 );
             })}
@@ -275,6 +265,4 @@ const getStyles = (colors, t) => StyleSheet.create({
     dangerTitle: { fontSize: 12.5, fontWeight: "700" },
     editBtn: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", marginTop: 12, paddingHorizontal: 13, paddingVertical: 8, borderRadius: R.pill, backgroundColor: t.outline },
     editText: { fontSize: 12.5, fontWeight: "600", color: colors.text },
-    link: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 12 },
-    linkText: { fontSize: 13, fontWeight: "600", color: colors.primary },
 });

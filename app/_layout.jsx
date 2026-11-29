@@ -1,3 +1,4 @@
+import OfflineSync from "@/components/offline/OfflineSync";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { NotificationProvider } from "@/context/NotificationContext";
 import { ThemeProvider } from "@/context/ThemeContext";
@@ -41,6 +42,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         {Platform.OS !== "web" && <PushNotificationBootstrap />}
+        <OfflineSync />
         <NotificationProvider>
           <ThemeProvider>
           <PremiumAlertProvider>

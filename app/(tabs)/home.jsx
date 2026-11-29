@@ -1,6 +1,5 @@
 import { DonutRing, SpendingAreaChart } from "@/components/Charts";
 import AddExpenseModal from "@/components/AddExpenseModal";
-import CoinBadge from "@/components/CoinBadge";
 import AutopilotButton from "@/components/autopilot/AutopilotButton";
 import InviteModal from "@/components/InviteModal";
 import { Loader } from "@/components/Loader";
@@ -9,7 +8,11 @@ import { Block, PillButton, SectionLabel } from "@/components/ui/Design";
 import { HomeSkeleton, Skeleton, SkeletonCircle } from "@/components/ui/Skeleton";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import OfflineBanner from "@/components/offline/OfflineBanner";
+import PendingExpenses from "@/components/offline/PendingExpenses";
+import { useOnReconnect, useOnSynced } from "@/hooks/useOffline";
 import { api } from "@/lib/api";
+import { readCache, writeCache } from "@/lib/offline";
 import { useRealtime } from "@/lib/useRealtime";
 import { Alert } from "@/lib/alert";
 import { auth } from "@/lib/firebaseClient";
@@ -138,6 +141,8 @@ export default function Dashboard() {
                 ]);
                 if (a) setAnalytics(JSON.parse(a));
                 applyUser(me ? JSON.parse(me) : null, profile ? JSON.parse(profile) : null);
+                const savedMe = me ? JSON.parse(me) : null;
+                if (savedMe) setMeId((v) => v || savedMe._id || savedMe.id || null);
                 if (g) {
                     setGroups(JSON.parse(g) || []);
                     setLoading(false);
@@ -147,6 +152,14 @@ export default function Dashboard() {
             }
         })();
     }, []);
+
+    // The last known totals, once the signed-in account is restored.
+    useEffect(() => {
+        if (authLoading || !token) return;
+        readCache("owe").then((saved) => {
+            if (saved) setOweSummary((v) => (v.totalOwe || v.totalOwed ? v : saved));
+        });
+    }, [token, authLoading]);
 
     // ── Live fetch ──────────────────────────────────────────────────────────
     useEffect(() => {
@@ -177,16 +190,16 @@ export default function Dashboard() {
 
                 fetchQuickSplits();
 
-                const allGroups = groupsRes.status === "fulfilled" ? groupsRes.value.data || [] : [];
+                const uid = me?._id || me?.id || null;
+                if (uid) setMeId(uid);
+                // A failed load (offline) keeps the saved groups and totals.
+                if (groupsRes.status !== "fulfilled") return;
+                const allGroups = groupsRes.value.data || [];
                 setGroups(allGroups);
                 AsyncStorage.setItem("groups_cache_v1", JSON.stringify(allGroups));
 
-                const uid = me?._id || me?.id || null;
-                setMeId(uid);
                 computeOwe(allGroups, uid).then((sum) => {
-                    if (cancelled) return;
-                    setOweSummary(sum);
-                    syncBalanceWidget(sum);
+                    if (!cancelled) showOwe(sum);
                 });
             } catch {
                 // keep cache
@@ -243,8 +256,15 @@ export default function Dashboard() {
         );
     };
 
+    const showOwe = (sum) => {
+        if (!sum) return; // couldn't be worked out: keep what's on screen
+        setOweSummary(sum);
+        syncBalanceWidget(sum);
+        writeCache("owe", sum);
+    };
+
     const computeOwe = async (allGroups, uid) => {
-        if (!uid) return { totalOwed: 0, totalOwe: 0 };
+        if (!uid) return null;
         // One request for all groups (the widget payload carries totals plus who owes whom,
         // so the home-screen widget is repainted from the same numbers); fall back to the
         // plain summary, then to per-group requests on an older backend.
@@ -264,6 +284,7 @@ export default function Dashboard() {
         const results = await Promise.all(
             active.map((g) => api.get(`/balances/${g._id}`).catch(() => ({ data: null })))
         );
+        if (active.length && results.every((r) => !r.data)) return null;
         let totalOwed = 0, totalOwe = 0;
         results.forEach((res) => {
             const ub = res.data?.balances?.find((b) => String(b.userId) === String(uid));
@@ -286,9 +307,7 @@ export default function Dashboard() {
             setGroups(allGroups);
             AsyncStorage.setItem("groups_cache_v1", JSON.stringify(allGroups));
             const uid = meRes.data?._id || meRes.data?.id || meId;
-            const summary = await computeOwe(allGroups, uid);
-            setOweSummary(summary);
-            syncBalanceWidget(summary);
+            showOwe(await computeOwe(allGroups, uid));
         } catch {
             // ignore
         }
@@ -301,8 +320,13 @@ export default function Dashboard() {
     // A group made in the create-group wizard should show up when we come back.
     useFocusEffect(useCallback(() => { if (token) { refresh(); fetchQuickSplits(); } }, [token])); // eslint-disable-line react-hooks/exhaustive-deps
 
+    useOnReconnect(() => { if (token) { refresh(); fetchQuickSplits(); } });
+    useOnSynced(() => refresh());
+
     // Quick "+" on a group card opens Add expense right here, no need to open the group.
     const [expenseGroup, setExpenseGroup] = useState(null);
+    const [editingPending, setEditingPending] = useState(null);
+    const groupOf = (item) => groups.find((g) => String(g._id) === item.groupId);
     const openGroup = (id) => router.push({ pathname: "/groups/[id]", params: { id, returnTo: "home" } });
     const { totalOwe, totalOwed } = oweSummary;
 
@@ -370,7 +394,6 @@ export default function Dashboard() {
                     </View>
                     <View style={styles.appBarActions}>
                         <AutopilotButton size={40} />
-                        <CoinBadge />
                         <NotificationBell iconColor={colors.textSecondary} />
                     </View>
                 </View>
@@ -398,6 +421,12 @@ export default function Dashboard() {
                         style={styles.createBarBtn}
                     />
                 </View>
+
+                <OfflineBanner />
+                <PendingExpenses
+                    canEdit={(item) => !!groupOf(item) && !isCompleted(groupOf(item))}
+                    onEdit={(item) => { setEditingPending(item); setExpenseGroup(groupOf(item)); }}
+                />
 
                 {isFetching && (
                     <View style={styles.syncPill}>
@@ -614,7 +643,8 @@ export default function Dashboard() {
             {expenseGroup && (
                 <AddExpenseModal
                     group={expenseGroup}
-                    onClose={() => setExpenseGroup(null)}
+                    editing={editingPending}
+                    onClose={() => { setExpenseGroup(null); setEditingPending(null); }}
                     onSuccess={() => refresh()}
                 />
             )}

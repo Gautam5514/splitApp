@@ -9,6 +9,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useTabScreenBottomPadding } from "@/hooks/useSafeSpacing";
 import { Alert } from "@/lib/alert";
 import { api } from "@/lib/api";
+import { logoutMessage, unsentCount } from "@/lib/offline";
 import { auth } from "@/lib/firebaseClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useIsFocused } from "@react-navigation/native";
@@ -137,8 +138,9 @@ export default function ProfilePage() {
         }
     };
 
-    const doLogout = () => {
-        Alert.alert("Log out", "Are you sure you want to log out?", [
+    const doLogout = async () => {
+        const unsent = await unsentCount();
+        Alert.alert("Log out", logoutMessage(unsent), [
             { text: "Cancel", style: "cancel" },
             {
                 text: "Log out",

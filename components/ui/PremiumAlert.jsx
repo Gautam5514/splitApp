@@ -87,7 +87,9 @@ export function PremiumAlertProvider({ children }) {
         Animated.parallel([
             Animated.timing(fade, { toValue: 0, duration: 140, useNativeDriver: true }),
             Animated.timing(scale, { toValue: 0.94, duration: 140, useNativeDriver: true }),
-        ]).start(() => {
+        ]).start(({ finished }) => {
+            // Interrupted because another dialog was opened: leave that one up.
+            if (!finished) return;
             setVisible(false);
             setOpts(null);
         });

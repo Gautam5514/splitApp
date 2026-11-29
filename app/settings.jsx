@@ -5,6 +5,7 @@ import { IconCircle, ListRow, ScreenHeader, SectionLabel, useDesign } from "@/co
 import { TYPE } from "@/constants/design";
 import { useTheme } from "@/context/ThemeContext";
 import { api } from "@/lib/api";
+import { logoutMessage, outbox, unsentCount } from "@/lib/offline";
 import { auth } from "@/lib/firebaseClient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router } from "expo-router";
@@ -105,6 +106,7 @@ export default function SettingsScreen() {
         try {
             setDeleting(true);
             await api.delete("/profile/account");
+            await outbox.clear().catch(() => {});
             await setAccent(null);
             await logout();
             router.replace("/auth/login");
@@ -114,8 +116,9 @@ export default function SettingsScreen() {
         }
     };
 
-    const doLogout = () => {
-        Alert.alert("Log out", "Are you sure you want to log out?", [
+    const doLogout = async () => {
+        const unsent = await unsentCount();
+        Alert.alert("Log out", logoutMessage(unsent), [
             { text: "Cancel", style: "cancel" },
             {
                 text: "Log out",
