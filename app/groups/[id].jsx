@@ -14,6 +14,7 @@ import StatementCard from "@/components/group/StatementCard";
 import { formatMoney, groupTypeMeta } from "@/lib/groupPresets";
 import NotepadSection from "@/components/Notepad/NotepadSection";
 import OcrViewModal from "@/components/OcrViewModal";
+import ExpenseSheet from "@/components/group/ExpenseSheet";
 import FxExpenseSheet from "@/components/group/FxExpenseSheet";
 import { fxInfo } from "@/lib/fx";
 import { syncBalanceWidget } from "@/lib/homeScreenWidget";
@@ -101,6 +102,7 @@ export default function GroupDetailPage() {
     const [pendingSettlements, setPendingSettlements] = useState([]);
     const [showExpenseModal, setShowExpenseModal] = useState(false);
     const [showOcrModal, setShowOcrModal] = useState(false);
+    const [openExpense, setOpenExpense] = useState(null); // a saved expense, opened to view / edit
     const [fxExpense, setFxExpense] = useState(null); // a bill paid in another currency, opened
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [showIconPicker, setShowIconPicker] = useState(false);
@@ -732,22 +734,18 @@ export default function GroupDetailPage() {
                             const payer = paidByMe ? "You" : (exp.paidBy?.name || "Someone");
                             const day = dayLabel(exp);
                             const fxRow = fxInfo(exp);
-                            const openReceipt = exp.ocrText
-                                ? () => { setSelectedOcr(exp); setShowOcrModal(true); }
-                                : undefined;
-                            const openRow = fxRow ? () => setFxExpense(exp) : openReceipt;
                             return (
                                 <ListRow
                                     key={exp._id}
-                                    onPress={openRow}
-                                    accessibilityLabel={`${exp.description}, ${formatMoney(exp.amount, currency)}${fxRow ? `, paid ${fxRow.originalText}` : ""}, ${payer} paid${openRow ? ", view details" : ""}`}
+                                    onPress={() => setOpenExpense(exp)}
+                                    accessibilityLabel={`${exp.description}, ${formatMoney(exp.amount, currency)}${fxRow ? `, paid ${fxRow.originalText}` : ""}, ${payer} paid, view details`}
                                     leading={
                                         <IconCircle size={44} tint={t.fillStrong}>
                                             <Icon size={18} color={colors.primary} />
                                         </IconCircle>
                                     }
                                     title={exp.description || "Expense"}
-                                    subtitle={`${payer} paid${fxRow ? ` ${fxRow.originalText}` : ""}${day ? ` · ${day}` : ""}${fxRow?.edited ? " · edited" : ""}`}
+                                    subtitle={`${payer} paid${fxRow ? ` ${fxRow.originalText}` : ""}${day ? ` · ${day}` : ""}${exp.revisions?.length ? " · edited" : ""}`}
                                     trailing={
                                         <View style={styles.expenseRight}>
                                             {exp.ocrText ? <Eye size={15} color={colors.textSecondary} /> : null}
@@ -841,6 +839,20 @@ export default function GroupDetailPage() {
                     initialCategory={prefillCat}
                     onClose={handleCloseExpenseModal}
                     onSuccess={handleExpenseAdded}
+                />
+            )}
+
+            {openExpense && (
+                <ExpenseSheet
+                    key={openExpense._id}
+                    expense={openExpense}
+                    group={group}
+                    currency={currency}
+                    userId={userId}
+                    onClose={() => setOpenExpense(null)}
+                    onChanged={() => { syncBalanceWidget(); fetchExpenses(); fetchBalances(); fetchSummary(); }}
+                    onViewReceipt={openExpense.ocrText ? () => { const e = openExpense; setOpenExpense(null); setSelectedOcr(e); setShowOcrModal(true); } : undefined}
+                    onOpenFx={() => { const e = openExpense; setOpenExpense(null); setFxExpense(e); }}
                 />
             )}
 
