@@ -2,7 +2,7 @@ import RewindShareSheet from "@/components/rewind/RewindShareSheet";
 import { Loader } from "@/components/Loader";
 import { Text } from "@/components/ui/Typography";
 import { useAuth } from "@/context/AuthContext";
-import { PLAYER_URL, fetchYearReview, isPlayerUrl } from "@/lib/rewind";
+import { PLAYER_URL, fetchYearReview, isPlayerMessage, isPlayerUrl } from "@/lib/rewind";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -43,7 +43,7 @@ export default function RewindScreen() {
     }, [playing, review, top, bottom]);
 
     const onMessage = useCallback((event) => {
-        if (!isPlayerUrl(event.nativeEvent.url)) return;
+        if (!isPlayerMessage(event.nativeEvent.url)) return;
         let message;
         try { message = JSON.parse(event.nativeEvent.data); } catch { return; }
         if (message.type === "rewind:ready") setPageReady(true);
