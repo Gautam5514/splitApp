@@ -2,8 +2,10 @@ import { SCREEN_GUTTER } from "@/constants/layout";
 import { PillButton, PillInput, ScreenHeader, SectionLabel } from "@/components/ui/Design";
 import { useTheme } from "@/context/ThemeContext";
 import { useBottomSpacing } from "@/hooks/useSafeSpacing";
-import { getWidgetCustomization, promptAddBalanceWidget, saveWidgetCustomization } from "@/lib/homeScreenWidget";
-import { readData } from "@/widgets/widgetData";
+import GroupWidgetPreview, { GroupTile } from "@/components/GroupWidgetPreview";
+import { getWidgetCustomization, promptAddBalanceWidget, promptAddGroupWidget, saveWidgetCustomization } from "@/lib/homeScreenWidget";
+import { fetchWidgetData, groupsFor, readData } from "@/widgets/widgetData";
+import { GROUP_STYLES, isGroupStyle } from "@/widgets/GroupWidgets";
 import { WIDGET_STYLES } from "@/widgets/SplitEaseBalanceWidget";
 import { Check } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
@@ -22,12 +24,16 @@ const SAMPLE = {
     totalOwe: 1250, totalOwed: 3800, net: 2550,
     people: [{ userId: "a", name: "Rahul", amount: 2400, direction: "owed" }, { userId: "b", name: "Priya", amount: 1250, direction: "owe" }],
     month: { spend: 6420, count: 9 }, latest: { description: "Dinner", amount: 1800, group: "Flat 302" }, groups: 3,
+    groupList: [
+        { id: "a", name: "Goa trip", icon: "plane", currency: "INR", balance: 2400, latest: null },
+        { id: "b", name: "Flat 302", icon: "home", currency: "INR", balance: -1250, latest: null },
+    ],
 };
 
 /*
- * Home-screen widget setup: pick a design, choose what it shows, add your own amount and
- * label for the custom designs, then place it. The widget updates itself every 30 minutes,
- * whenever the app refreshes balances, and when you tap its "Updated" line.
+ * Home-screen widget setup. There are two widgets: your current group with a "+", and
+ * your balance. Pick a design, choose what it shows, then place it. They update itself every 30 minutes,
+ * whenever the app refreshes balances, and when you tap the "Updated" line.
  */
 export default function WidgetCustomizeScreen() {
     const { colors, theme } = useTheme();
@@ -35,7 +41,9 @@ export default function WidgetCustomizeScreen() {
     const styles = getStyles(colors, isDark);
     const bottomSpacing = useBottomSpacing(32);
 
-    const [style, setStyle] = useState("balance");
+    const [style, setStyle] = useState("group"); // the design being set up, from either widget
+    const [saved, setSaved] = useState(null); // what both widgets use now
+    const [groupId, setGroupId] = useState(""); // "" = the group used last
     const [amount, setAmount] = useState("");
     const [label, setLabel] = useState("");
     const [showPeople, setShowPeople] = useState(true);
@@ -46,25 +54,35 @@ export default function WidgetCustomizeScreen() {
     useEffect(() => {
         (async () => {
             const c = await getWidgetCustomization();
-            setStyle(c.style);
+            setSaved(c);
+            setStyle(c.groupStyle);
+            setGroupId(c.groupId || "");
             setAmount(c.amount != null ? String(c.amount) : "");
             setLabel(c.label || "");
             setShowPeople(c.showPeople !== false);
             setQuickActions(c.quickActions !== false);
-            const d = await readData();
-            if (d && (d.groups || d.people?.length || d.totalOwe || d.totalOwed)) setLive(d);
+            const show = (d) => { if (d && (d.groups || d.people?.length || d.totalOwe || d.totalOwed)) setLive(d); };
+            show(await readData());
+            const { data: latest, fresh } = await fetchWidgetData();
+            if (fresh) show(latest);
         })();
     }, []);
 
     const data = live || SAMPLE;
     const custom = useMemo(() => ({ amount: amount === "" ? null : Number(amount), label: label.trim(), showPeople, quickActions }), [amount, label, showPeople, quickActions]);
+    const forGroup = isGroupStyle(style);
+    const myGroups = live?.groupList || [];
+    const previewGroups = groupsFor(myGroups.length ? live : SAMPLE, { groupId });
     const usesCustomAmount = ["gradient", "minimal", "goal"].includes(style);
 
     const save = async () => {
         try {
             setSaving(true);
-            await saveWidgetCustomization({ style, amount, label: label.trim(), showBalance: true, showPeople, quickActions });
-            const added = await promptAddBalanceWidget();
+            setSaved(await saveWidgetCustomization({
+                ...saved, ...(forGroup ? { groupStyle: style, groupId } : { style }),
+                amount, label: label.trim(), showBalance: true, showPeople, quickActions,
+            }));
+            const added = await (forGroup ? promptAddGroupWidget() : promptAddBalanceWidget());
             if (!added) {
                 Alert.alert(
                     "Saved",
@@ -87,12 +105,14 @@ export default function WidgetCustomizeScreen() {
 
             <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: bottomSpacing }]} showsVerticalScrollIndicator={false}>
                 <Text style={styles.intro}>
-                    Your balance on the home screen, always current. Pick a design, choose what it shows, then place it. Make it taller to see who owes whom and the quick actions.
+                    Keep your group on the home screen and add a bill with one tap, or keep an eye on your balance. Pick a design, then place it. You can have both.
                 </Text>
 
-                <SectionLabel>Choose a design</SectionLabel>
+                {[["Your group, with a +", GROUP_STYLES], ["Your balance", WIDGET_STYLES]].map(([heading, designs]) => (
+                <View key={heading}>
+                <SectionLabel>{heading}</SectionLabel>
                 <View style={styles.designList}>
-                    {WIDGET_STYLES.map((d) => {
+                    {designs.map((d) => {
                         const selected = style === d.id;
                         return (
                             <TouchableOpacity key={d.id} activeOpacity={0.9} onPress={() => setStyle(d.id)} style={[styles.designCard, selected && styles.designCardActive]}>
@@ -105,17 +125,26 @@ export default function WidgetCustomizeScreen() {
                                         {selected && <Check size={13} color={colors.onPrimary} strokeWidth={3} />}
                                     </View>
                                 </View>
-                                <WidgetPreview style={d.id} data={data} custom={custom} isDark={isDark} />
+                                {designs === GROUP_STYLES
+                                    ? <GroupWidgetPreview style={d.id} groups={previewGroups} isDark={isDark} />
+                                    : <WidgetPreview style={d.id} data={data} custom={custom} isDark={isDark} />}
+                                {selected && designs === GROUP_STYLES && myGroups.length > 0 && (
+                                    <GroupChoice styles={styles} colors={colors} groups={myGroups} value={groupId} onChange={setGroupId} />
+                                )}
                             </TouchableOpacity>
                         );
                     })}
                 </View>
+                </View>
+                ))}
 
+                {!forGroup && <>
                 <SectionLabel>What it shows</SectionLabel>
                 <View style={styles.options}>
                     <OptionRow styles={styles} colors={colors} label="People to settle with" hint="Who owes whom, largest first (taller widgets)" value={showPeople} onChange={setShowPeople} />
                     <OptionRow styles={styles} colors={colors} label="Quick actions" hint="Add expense and Scan bill buttons (taller widgets)" value={quickActions} onChange={setQuickActions} />
                 </View>
+                </>}
 
                 {usesCustomAmount && (
                     <>
@@ -132,6 +161,28 @@ export default function WidgetCustomizeScreen() {
                 <Text style={styles.note}>Updates every 30 minutes, whenever the app refreshes your balances, and when you tap the Updated line on the widget. Android only for now.</Text>
             </ScrollView>
         </SafeAreaView>
+    );
+}
+
+/* Which group the widget keeps. "Latest" follows you from trip to trip. */
+function GroupChoice({ styles, colors, groups, value, onChange }) {
+    const chip = (id, name, icon) => {
+        const on = value === id;
+        return (
+            <TouchableOpacity key={id || "latest"} onPress={() => onChange(id)} accessibilityRole="radio" accessibilityState={{ checked: on }} style={[styles.chip, on && styles.chipOn]}>
+                {icon != null && <GroupTile icon={icon} size={24} />}
+                <Text numberOfLines={1} style={[styles.chipText, on && { color: colors.primary }]}>{name}</Text>
+            </TouchableOpacity>
+        );
+    };
+    return (
+        <View style={styles.choice}>
+            <Text style={styles.optionHint}>Which group?</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                {chip("", "Latest used", null)}
+                {groups.map((g) => chip(g.id, g.name, g.icon))}
+            </ScrollView>
+        </View>
     );
 }
 
@@ -229,6 +280,18 @@ function WidgetPreview({ style, data, custom, isDark }) {
             </View>
         );
     }
+    if (style === "actions") {
+        return (
+            <View style={s.shell}>
+                {brand(<Text style={[s.tap, { color: c.text }]}>Net {signed(net)}</Text>)}
+                <View style={s.actions}>
+                    {[["Add bill", "#7C3AED", "#EC4899"], ["Split now", "#0891B2", "#22D3EE"], ["Autopilot", "#4338CA", "#6366F1"], ["Join", "#047857", "#10B981"]].map(([label, from, to]) => (
+                        <ExpoLinearGradient key={label} colors={[from, to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[s.actionPrimary, { height: 44, borderRadius: 14 }]}><Text numberOfLines={1} style={s.actionPrimaryText}>{label}</Text></ExpoLinearGradient>
+                    ))}
+                </View>
+            </View>
+        );
+    }
     // balance (default)
     return (
         <View style={s.shell}>
@@ -315,6 +378,11 @@ const getStyles = (colors) => StyleSheet.create({
     radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
     radioActive: { backgroundColor: colors.primary, borderColor: colors.primary },
     options: { paddingHorizontal: SCREEN_GUTTER, gap: 8 },
+    choice: { gap: 8 },
+    chips: { gap: 8 },
+    chip: { flexDirection: "row", alignItems: "center", gap: 7, height: 44, maxWidth: 190, borderRadius: 22, paddingHorizontal: 13, borderWidth: 1.5, borderColor: colors.border },
+    chipOn: { borderColor: colors.primary },
+    chipText: { flexShrink: 1, fontSize: 13.5, fontWeight: "700", color: colors.text },
     optionRow: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14, paddingVertical: 10 },
     optionLabel: { fontSize: 14, fontWeight: "700", color: colors.text },
     optionHint: { fontSize: 11.5, color: colors.textSecondary, marginTop: 1 },

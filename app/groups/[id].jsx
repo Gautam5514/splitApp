@@ -14,6 +14,9 @@ import StatementCard from "@/components/group/StatementCard";
 import { formatMoney, groupTypeMeta } from "@/lib/groupPresets";
 import NotepadSection from "@/components/Notepad/NotepadSection";
 import OcrViewModal from "@/components/OcrViewModal";
+import FxExpenseSheet from "@/components/group/FxExpenseSheet";
+import { fxInfo } from "@/lib/fx";
+import { syncBalanceWidget } from "@/lib/homeScreenWidget";
 import { Block, IconCircle, ListRow, PillButton, RoundButton, ScreenHeader, SectionLabel, useDesign } from "@/components/ui/Design";
 import AutopilotButton from "@/components/autopilot/AutopilotButton";
 import { useAuth } from "@/context/AuthContext";
@@ -98,6 +101,7 @@ export default function GroupDetailPage() {
     const [pendingSettlements, setPendingSettlements] = useState([]);
     const [showExpenseModal, setShowExpenseModal] = useState(false);
     const [showOcrModal, setShowOcrModal] = useState(false);
+    const [fxExpense, setFxExpense] = useState(null); // a bill paid in another currency, opened
     const [showInviteModal, setShowInviteModal] = useState(false);
     const [showIconPicker, setShowIconPicker] = useState(false);
     const [selectedOcr, setSelectedOcr] = useState(null);
@@ -369,8 +373,16 @@ export default function GroupDetailPage() {
         );
     };
 
+    // "+" on the home-screen widget links to /groups/<id>?add=1: open Add expense here.
+    useEffect(() => {
+        if (params?.add !== "1" || !group || String(group._id) !== String(groupId)) return;
+        router.setParams({ add: undefined }); // so the next tap counts as a new one
+        if (!group.isCompleted) setShowExpenseModal(true);
+    }, [params?.add, group, groupId]);
+
     const handleExpenseAdded = () => {
         handleCloseExpenseModal();
+        syncBalanceWidget();
         fetchExpenses();
         fetchBalances();
         fetchSummary();
@@ -519,7 +531,9 @@ export default function GroupDetailPage() {
             router.replace("/(tabs)/trips");
             return;
         }
-        router.back();
+        // Opened straight from a widget: there is nothing behind this screen.
+        if (router.canGoBack?.() === false) router.replace("/(tabs)/home");
+        else router.back();
     };
 
     if (loading) {
@@ -717,21 +731,23 @@ export default function GroupDetailPage() {
                             const paidByMe = userId && String(exp.paidBy?._id) === String(userId);
                             const payer = paidByMe ? "You" : (exp.paidBy?.name || "Someone");
                             const day = dayLabel(exp);
+                            const fxRow = fxInfo(exp);
                             const openReceipt = exp.ocrText
                                 ? () => { setSelectedOcr(exp); setShowOcrModal(true); }
                                 : undefined;
+                            const openRow = fxRow ? () => setFxExpense(exp) : openReceipt;
                             return (
                                 <ListRow
                                     key={exp._id}
-                                    onPress={openReceipt}
-                                    accessibilityLabel={`${exp.description}, ${formatMoney(exp.amount, currency)}, ${payer} paid${openReceipt ? ", view receipt" : ""}`}
+                                    onPress={openRow}
+                                    accessibilityLabel={`${exp.description}, ${formatMoney(exp.amount, currency)}${fxRow ? `, paid ${fxRow.originalText}` : ""}, ${payer} paid${openRow ? ", view details" : ""}`}
                                     leading={
                                         <IconCircle size={44} tint={t.fillStrong}>
                                             <Icon size={18} color={colors.primary} />
                                         </IconCircle>
                                     }
                                     title={exp.description || "Expense"}
-                                    subtitle={`${payer} paid${day ? ` · ${day}` : ""}`}
+                                    subtitle={`${payer} paid${fxRow ? ` ${fxRow.originalText}` : ""}${day ? ` · ${day}` : ""}${fxRow?.edited ? " · edited" : ""}`}
                                     trailing={
                                         <View style={styles.expenseRight}>
                                             {exp.ocrText ? <Eye size={15} color={colors.textSecondary} /> : null}
@@ -825,6 +841,18 @@ export default function GroupDetailPage() {
                     initialCategory={prefillCat}
                     onClose={handleCloseExpenseModal}
                     onSuccess={handleExpenseAdded}
+                />
+            )}
+
+            {fxExpense && (
+                <FxExpenseSheet
+                    expense={fxExpense}
+                    currency={currency}
+                    isPayer={!!userId && String(fxExpense.paidBy?._id || fxExpense.paidBy) === String(userId)}
+                    editable={!group?.isCompleted}
+                    onClose={() => setFxExpense(null)}
+                    onChanged={() => { fetchExpenses(); fetchBalances(); fetchSummary(); }}
+                    onViewReceipt={fxExpense.ocrText ? () => { const e = fxExpense; setFxExpense(null); setSelectedOcr(e); setShowOcrModal(true); } : undefined}
                 />
             )}
 

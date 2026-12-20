@@ -40,6 +40,7 @@ export const WIDGET_STYLES = [
   { id: "gradient", label: "Gradient hero", hint: "Big number on a gradient, your own amount and label" },
   { id: "minimal", label: "Minimal", hint: "One clean figure with a short label" },
   { id: "goal", label: "Goal card", hint: "Your amount as a target with a progress bar" },
+  { id: "actions", label: "Quick buttons", hint: "Add a bill, quick split, Autopilot and join, one tap each" },
 ];
 
 // Cell sizes come from the launcher as dp; the widget is 4x2 by default (about 250x110 dp).
@@ -50,17 +51,17 @@ export const layoutFor = (size = {}) => {
   return "medium";
 };
 
-const palette = (dark) =>
+export const palette = (dark) =>
   dark
     ? { bg: "#0B0F1A", panel: "#151B2B", text: "#F8FAFC", muted: "#94A3B8", line: "#263044", accent: "#22D3EE" }
     : { bg: "#FFFFFF", panel: "#F1F5F9", text: "#0F172A", muted: "#64748B", line: "#E2E8F0", accent: "#0891B2" };
 
-const GREEN = "#10B981";
-const RED = "#F43F5E";
+export const GREEN = "#10B981";
+export const RED = "#F43F5E";
 const APP = "splitapp://";
-const uri = (path) => ({ uri: `${APP}${path.replace(/^\//, "")}` });
+export const uri = (path) => ({ uri: `${APP}${path.replace(/^\//, "")}` });
 
-const shell = (c, extra = {}) => ({
+export const shell = (c, extra = {}) => ({
   width: "match_parent", height: "match_parent", flexDirection: "column",
   backgroundColor: c.bg, borderRadius: 24, borderWidth: 1, borderColor: c.line, padding: 14, ...extra,
 });
@@ -78,7 +79,7 @@ const Brand = ({ c, right = null, light = false }) => (
 );
 
 // Tap to refresh in place; the task handler fetches and repaints.
-const Refresh = ({ c, data, light = false }) => (
+export const Refresh = ({ c, data, light = false }) => (
   <FlexWidget clickAction="REFRESH" style={{ flexDirection: "row", alignItems: "center", paddingVertical: 2, paddingHorizontal: 4 }}>
     <TextWidget text={timeAgo(data?.updatedAt)} style={{ color: light ? "#E0F2FE" : c.muted, fontSize: 9, fontWeight: "bold" }} />
   </FlexWidget>
@@ -289,6 +290,29 @@ function GoalDesign({ c, custom, data, layout }) {
   );
 }
 
+/* 7. Quick buttons: four shortcuts, with the net balance above them when there's room. */
+function ActionsDesign({ c, data, layout }) {
+  const latest = data?.groupList?.[0];
+  const buttons = [
+    ["Add bill", latest ? `/groups/${latest.id}?add=1` : "/create-group", { from: "#7C3AED", to: "#EC4899" }],
+    ["Split now", "/quick-split", { from: "#0891B2", to: "#22D3EE" }],
+    ["Autopilot", "/autopilot", { from: "#4338CA", to: "#6366F1" }],
+    ["Join", "/join", { from: "#047857", to: "#10B981" }],
+  ];
+  return (
+    <FlexWidget clickAction="OPEN_APP" style={shell(c, { justifyContent: "space-between", padding: layout === "small" ? 8 : 14 })}>
+      {layout !== "small" ? <Brand c={c} right={<TextWidget text={`Net ${signedMoney(data?.net)}`} style={{ color: c.text, fontSize: 13, fontWeight: "bold" }} />} /> : null}
+      <FlexWidget style={{ width: "match_parent", height: layout === "small" ? "match_parent" : 46, flexDirection: "row", flexGap: 8 }}>
+        {buttons.map(([label, path, g]) => (
+          <FlexWidget key={label} clickAction="OPEN_URI" clickActionData={uri(path)} style={{ flex: 1, height: "match_parent", borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundGradient: { ...g, orientation: "TL_BR" } }}>
+            <TextWidget text={label} maxLines={1} style={{ color: "#FFFFFF", fontSize: 12, fontWeight: "bold" }} />
+          </FlexWidget>
+        ))}
+      </FlexWidget>
+    </FlexWidget>
+  );
+}
+
 function SplitEaseWidget({ data = {}, custom = {}, size = {}, dark = false }) {
   const c = palette(dark);
   const layout = layoutFor(size);
@@ -299,6 +323,7 @@ function SplitEaseWidget({ data = {}, custom = {}, size = {}, dark = false }) {
     case "gradient": return <GradientDesign {...props} />;
     case "minimal": return <MinimalDesign {...props} />;
     case "goal": return <GoalDesign {...props} />;
+    case "actions": return <ActionsDesign {...props} />;
     case "split": // older saved preference
     case "balance":
     default: return <BalanceDesign {...props} />;

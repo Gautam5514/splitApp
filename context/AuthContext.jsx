@@ -127,6 +127,8 @@ export function AuthProvider({ children }) {
       await signOut(auth); // Properly sign out from Firebase
       // Unsynced expenses are kept (per account); saved screen data is not.
       await Promise.all([clearCache(owner), AsyncStorage.multiRemove(SAVED_SCREEN_DATA)]).catch(() => {});
+      // Home-screen widgets show names and amounts, so blank them too.
+      await require("@/lib/homeScreenWidget").clearHomeWidgets().catch(() => {});
       // The listener will handle the state update (user becomes null)
     } catch (error) {
       console.error("Logout failed:", error);

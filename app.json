@@ -146,11 +146,29 @@
               "targetCellHeight": 2,
               "resizeMode": "horizontal|vertical",
               "updatePeriodMillis": 1800000
+            },
+            {
+              "name": "SplitEaseGroup",
+              "label": "SplitEase group",
+              "description": "Your current group with a + to add a bill to it. Pick the group and the look in the app.",
+              "minWidth": "110dp",
+              "minHeight": "40dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
             }
           ]
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "react-native-share",
+        {
+          "ios": ["whatsapp", "instagram", "instagram-stories"],
+          "android": ["com.whatsapp", "com.instagram.android"]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

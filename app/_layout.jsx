@@ -64,6 +64,7 @@ export default function RootLayout() {
           <Stack.Screen name="create-group" />
           <Stack.Screen name="quick-split" />
           <Stack.Screen name="autopilot" />
+          <Stack.Screen name="rewind" options={{ animation: "fade", gestureEnabled: false }} />
           <Stack.Screen name="invites" />
           <Stack.Screen name="privacy" />
           <Stack.Screen name="info/terms" />

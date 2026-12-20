@@ -9,9 +9,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 export const WIDGET_DATA_KEY = "splitease_balance_widget_v2";
 export const WIDGET_CUSTOM_KEY = "splitease_widget_custom_v1";
 export const WIDGET_NAME = "SplitEaseBalance";
+export const GROUP_WIDGET_NAME = "SplitEaseGroup";
 
-export const EMPTY = { totalOwe: 0, totalOwed: 0, net: 0, people: [], month: { spend: 0, count: 0 }, latest: null, groups: 0, updatedAt: 0 };
-export const DEFAULT_CUSTOM = { style: "balance", amount: "", label: "", showBalance: true, showPeople: true, quickActions: true };
+export const EMPTY = { totalOwe: 0, totalOwed: 0, net: 0, people: [], month: { spend: 0, count: 0 }, latest: null, groups: 0, groupList: [], updatedAt: 0 };
+export const DEFAULT_CUSTOM = { style: "balance", amount: "", label: "", showBalance: true, showPeople: true, quickActions: true, groupStyle: "group", groupId: "" };
 
 // Accepts both the rich widget payload and the older { totalOwe, totalOwed } summary.
 export function normalizeData(raw) {
@@ -31,6 +32,12 @@ export function normalizeData(raw) {
     month: { spend: Number(r.month?.spend) || 0, count: Number(r.month?.count) || 0 },
     latest: r.latest && r.latest.description ? { description: String(r.latest.description), amount: Number(r.latest.amount) || 0, group: String(r.latest.group || ""), groupId: r.latest.groupId ? String(r.latest.groupId) : "" } : null,
     groups: Number(r.groups) || 0,
+    groupList: Array.isArray(r.groupList)
+      ? r.groupList.filter((g) => g?.id && g.name).map((g) => ({
+        id: String(g.id), name: String(g.name), icon: String(g.icon || ""), currency: String(g.currency || "INR"), balance: Number(g.balance) || 0,
+        latest: g.latest?.description ? { description: String(g.latest.description), amount: Number(g.latest.amount) || 0 } : null,
+      })).slice(0, 20)
+      : [],
     updatedAt: Number(r.updatedAt ? new Date(r.updatedAt).getTime() : Date.now()) || Date.now(),
   };
 }
@@ -44,7 +51,23 @@ export function normalizeCustom(raw) {
     showBalance: c.showBalance !== false,
     showPeople: c.showPeople !== false,
     quickActions: c.quickActions !== false,
+    groupStyle: typeof c.groupStyle === "string" && c.groupStyle ? c.groupStyle : DEFAULT_CUSTOM.groupStyle,
+    groupId: c.groupId ? String(c.groupId) : "", // "" = whichever group was used last
   };
+}
+
+/** The person's groups for the group widget: the picked one first, then by last use. */
+export function groupsFor(data, custom) {
+  const list = data?.groupList || [];
+  const picked = list.find((g) => g.id === custom?.groupId);
+  return picked ? [picked, ...list.filter((g) => g !== picked)] : list;
+}
+
+/** Signing out: the next person on this phone must not see these names and amounts. */
+export async function clearWidgetData() {
+  await AsyncStorage.removeItem(WIDGET_DATA_KEY);
+  const custom = await readCustom();
+  return writeCustom({ ...custom, groupId: "" });
 }
 
 export async function readData() {
@@ -84,8 +107,10 @@ async function waitForAuth(timeoutMs = 4000) {
     const { auth } = require("@/lib/firebaseClient");
     if (auth.currentUser) return;
     await new Promise((resolve) => {
-      const timer = setTimeout(() => { unsub(); resolve(); }, timeoutMs);
-      const unsub = auth.onAuthStateChanged(() => { clearTimeout(timer); unsub(); resolve(); });
+      let timer, unsub;
+      const done = () => { clearTimeout(timer); unsub?.(); resolve(); };
+      unsub = auth.onAuthStateChanged(done);
+      timer = setTimeout(done, timeoutMs);
     });
   } catch {
     // No Firebase in this environment: the stored token is used as-is.

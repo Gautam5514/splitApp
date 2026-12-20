@@ -21,7 +21,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
     ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Bell, CheckCircle2, ChevronDown, CircleDollarSign, Clock3,
-    Gauge, Globe2, History, Layers, List, Mail, PiggyBank, Plane, Receipt, Scale, ShieldCheck, Sparkles, SquarePen, Trash2,
+    Gauge, Globe2, History, Layers, List, Mail, PiggyBank, Plane, Receipt, Scale, ShieldCheck, MessageSquareText, SquarePen, Trash2,
     Undo2, UserMinus, UserPlus, Users,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -328,7 +328,7 @@ export default function AutopilotScreen() {
                             <View style={s.forYou}>
                                 <Text style={s.sectionLabel}>For you right now</Text>
                                 {forYou.map((card) => {
-                                    const Icon = FOR_YOU_ICON[card.key] || Sparkles;
+                                    const Icon = FOR_YOU_ICON[card.key] || MessageSquareText;
                                     const tint = { wait: colors.warning, owe: colors.error, owed: colors.success, plain: colors.text }[card.tone];
                                     return (
                                         <TouchableOpacity key={card.key} onPress={() => forYouTap(card)} disabled={busy || !ready} activeOpacity={0.75} style={[s.card, { backgroundColor: card.tone === "plain" ? t.fill : tint + "14" }]} accessibilityRole="button" accessibilityLabel={card.title}>
@@ -357,7 +357,7 @@ export default function AutopilotScreen() {
                         </ScrollView>
                         <View>
                             {(TEMPLATES.find((c) => c.key === tab) || TEMPLATES[0]).items.map((e, i) => {
-                                const Icon = TEMPLATE_ICON[e.key] || Sparkles;
+                                const Icon = TEMPLATE_ICON[e.key] || MessageSquareText;
                                 const text = fillTemplate(e.text, ctxGroup?.name);
                                 return (
                                     <TouchableOpacity key={e.key} onPress={() => pickStarter(text)} style={[s.starter, i > 0 && s.starterDivider]} activeOpacity={0.7} disabled={busy} accessibilityRole="button" accessibilityLabel={e.label}>

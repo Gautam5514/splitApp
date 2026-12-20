@@ -10,6 +10,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import OfflineBanner from "@/components/offline/OfflineBanner";
 import PendingExpenses from "@/components/offline/PendingExpenses";
+import RewindCard from "@/components/rewind/RewindCard";
 import { useOnReconnect, useOnSynced } from "@/hooks/useOffline";
 import { api } from "@/lib/api";
 import { readCache, writeCache } from "@/lib/offline";
@@ -421,6 +422,8 @@ export default function Dashboard() {
                         style={styles.createBarBtn}
                     />
                 </View>
+
+                <RewindCard />
 
                 <OfflineBanner />
                 <PendingExpenses

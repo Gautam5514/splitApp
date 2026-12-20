@@ -1,7 +1,7 @@
 import { useTheme } from "@/context/ThemeContext";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { ArrowRight, Globe, Plane, Sparkles, Wallet } from "lucide-react-native";
+import { ArrowRight, Globe, Plane, Lightbulb, Wallet } from "lucide-react-native";
 import { useEffect } from "react";
 import {
     Dimensions,
@@ -85,7 +85,7 @@ export default function HeroSection() {
       {/* 🏷️ Glass Pill Tag */}
       <View style={styles.tagWrapper}>
         <View style={styles.tag}>
-            <Sparkles size={14} color={colors.primary} style={{ marginRight: 6 }} />
+            <Lightbulb size={14} color={colors.primary} style={{ marginRight: 6 }} />
             <Text style={styles.tagText}>#1 Travel Expense Tracker</Text>
         </View>
       </View>

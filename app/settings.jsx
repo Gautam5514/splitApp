@@ -19,7 +19,7 @@ import {
     Moon,
     PanelsTopLeft,
     ShieldCheck,
-    Sparkles,
+    Lightbulb,
     Tag,
     Trash,
     Trash2,
@@ -196,7 +196,7 @@ export default function SettingsScreen() {
 
                 <SectionLabel line>About</SectionLabel>
                 <View style={styles.group}>
-                    {row(Sparkles, "How it works", () => router.push("/info/how-it-works"))}
+                    {row(Lightbulb, "How it works", () => router.push("/info/how-it-works"))}
                     {row(Tag, "Pricing", () => router.push("/info/pricing"))}
                     {row(FileText, "Terms of Service", () => router.push("/info/terms"))}
                     {row(ShieldCheck, "Privacy Policy", () => router.push("/info/privacy"))}

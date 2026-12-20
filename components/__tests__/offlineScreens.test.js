@@ -185,3 +185,79 @@ describe("staying signed in", () => {
     expect(mockSecure.has("token")).toBe(false);
   });
 });
+
+// ── Paid in another currency ────────────────────────────────────────────────
+const { todayIn } = require("@/lib/fx");
+const trip = { ...group, groupType: "trip", settings: { currency: "INR", defaultExpenseCurrency: "THB", tripTimezone: "Asia/Bangkok" } };
+const quoteFor = (body, extra = {}) => ({
+  quoteId: "q1", originalCurrency: "THB", groupCurrency: "INR", originalAmount: "1200.00", groupAmount: "3000.00",
+  rate: "2.5", source: "frankfurter", requestedDate: body.date, effectiveDate: body.date, rateAgeDays: 0, needsConfirmation: false, ...extra,
+});
+
+test("offline, a THB bill needs the amount charged (or a rate) and queues it as an override", async () => {
+  const { tree } = await openForm({ group: trip });
+  expect(text(tree)).toContain("Paid in THB");
+  await fill(tree, "Dinner", "1200");
+  // No "today's rate" offline: amount charged is pre-selected.
+  await TR.act(async () => { tree.root.findAllByType(TextInput)[2].props.onChangeText("3048"); });
+  expect(text(tree)).toContain("THB 1,200.00 ≈ INR 3,048.00");
+  await TR.act(async () => { button(tree, "Add expense").props.onPress(); });
+  await tick(400);
+  const [saved] = await outbox.list();
+  expect(saved.payload).toMatchObject({
+    amount: 3048,
+    fx: { amount: "1200", currency: "THB", date: todayIn("Asia/Bangkok"), override: { type: "actual_debit", groupAmount: "3048" } },
+  });
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test("whole-number currencies refuse decimals before anything is sent", async () => {
+  const { tree } = await openForm({ group: { ...trip, settings: { ...trip.settings, defaultExpenseCurrency: "JPY" } } });
+  await fill(tree, "Ramen", "1200.5");
+  expect(tree.root.findAllByType(TextInput)[1].props.value).toBe("12005");
+});
+
+test("online: previews with the server, posts the quote, and re-previews instead of saving a changed amount", async () => {
+  mockNet.online = true;
+  let expensePosts = 0;
+  api.post.mockImplementation(async (url, body) => {
+    if (url.endsWith("/fx/quote")) return { data: quoteFor(body, expensePosts ? { groupAmount: "3100.00", quoteId: "q2" } : {}) };
+    expensePosts += 1;
+    if (expensePosts === 1) {
+      throw Object.assign(new Error("409"), { response: { status: 409, data: { code: "QUOTE_EXPIRED", message: "That rate preview expired." } } });
+    }
+    return { data: { _id: "e1", ...body } };
+  });
+  const { tree, onClose } = await openForm({ group: trip });
+  await fill(tree, "Dinner", "1200");
+  await tick(600);
+  expect(api.post).toHaveBeenCalledWith("/groups/g1/fx/quote", { amount: "1200", currency: "THB", date: todayIn("Asia/Bangkok") });
+  expect(text(tree)).toContain("THB 1,200.00 ≈ INR 3,000.00");
+  expect(text(tree)).toContain("Reference rate");
+
+  await TR.act(async () => { button(tree, "Add expense").props.onPress(); });
+  await tick(700);
+  // Refused: still on the form, new numbers shown, nothing saved or queued.
+  expect(onClose).not.toHaveBeenCalled();
+  expect(text(tree)).toContain("THB 1,200.00 ≈ INR 3,100.00");
+  expect(await outbox.list()).toEqual([]);
+
+  await TR.act(async () => { button(tree, "Add expense").props.onPress(); });
+  await tick(400);
+  const sent = api.post.mock.calls.filter(([url]) => url === "/expenses").at(-1)[1];
+  expect(sent.fx).toEqual({ amount: "1200", currency: "THB", date: todayIn("Asia/Bangkok"), quoteId: "q2" });
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("an INR bill in an INR trip makes no rate calls", async () => {
+  mockNet.online = true;
+  api.post.mockResolvedValue({ data: { _id: "e2" } });
+  const { tree } = await openForm({ group: { ...trip, settings: { currency: "INR" } } });
+  await fill(tree, "Cab", "450");
+  await tick(600);
+  await TR.act(async () => { button(tree, "Add expense").props.onPress(); });
+  await tick(400);
+  expect(api.post.mock.calls.map(([url]) => url)).toEqual(["/expenses"]);
+  expect(api.post.mock.calls[0][1].fx).toBeUndefined();
+  expect(api.post.mock.calls[0][1].amount).toBe(450);
+});

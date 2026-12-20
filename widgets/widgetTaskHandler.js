@@ -1,5 +1,5 @@
-import { renderSplitEaseBalanceWidget } from "./SplitEaseBalanceWidget";
-import { WIDGET_NAME, fetchWidgetData, isStale, readCustom, readData } from "./widgetData";
+import { WIDGET_NAMES, renderWidget } from "./renderWidget";
+import { fetchWidgetData, isStale, readCustom, readData } from "./widgetData";
 
 export { WIDGET_DATA_KEY, WIDGET_CUSTOM_KEY } from "./widgetData";
 
@@ -11,9 +11,9 @@ export { WIDGET_DATA_KEY, WIDGET_CUSTOM_KEY } from "./widgetData";
  *  - Other clicks (OPEN_APP, OPEN_URI) are handled natively and never reach here.
  */
 export async function widgetTaskHandler(props) {
-  if (props.widgetInfo?.widgetName !== WIDGET_NAME) return;
-  const size = { width: props.widgetInfo?.width, height: props.widgetInfo?.height };
-  const paint = (data, custom) => props.renderWidget(renderSplitEaseBalanceWidget(data, custom, size));
+  const name = props.widgetInfo?.widgetName;
+  if (!WIDGET_NAMES.includes(name)) return;
+  const paint = (data, custom) => props.renderWidget(renderWidget(name, data, custom, props.widgetInfo));
 
   switch (props.widgetAction) {
     case "WIDGET_ADDED":

@@ -6,6 +6,7 @@ import { Alert } from "@/lib/alert";
 import { CURRENCIES, GROUP_TYPES } from "@/lib/groupPresets";
 import GroupTypeIcon from "@/components/group/GroupTypeIcon";
 import { buildSettingsPayload, validateDefaultSplit, isLockedError } from "@/lib/groupSettingsPayload";
+import { EXPENSE_CURRENCIES, deviceTimeZone, timeZoneOptions } from "@/lib/fx";
 import { X } from "lucide-react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useEffect, useState } from "react";
@@ -32,6 +33,8 @@ export default function GroupSettingsSheet({ visible, group, hasExpenses: hasExp
             endDate: group.trip?.endDate ? new Date(group.trip.endDate) : null,
             budget: group.trip?.budget != null ? String(group.trip.budget) : "",
             currency: group.settings?.currency || "INR",
+            defaultExpenseCurrency: group.settings?.defaultExpenseCurrency || group.settings?.currency || "INR",
+            tripTimezone: group.settings?.tripTimezone || deviceTimeZone(),
             receiptRequired: !!group.settings?.receiptRequired,
             joinApproval: !!group.settings?.joinApproval,
             splitType: ds.type || "equal",
@@ -55,6 +58,9 @@ export default function GroupSettingsSheet({ visible, group, hasExpenses: hasExp
             locked: hasExpenses, receiptRequired: f.receiptRequired, joinApproval: f.joinApproval, currency: f.currency,
             splitType: f.splitType, weights: f.weights, members, groupType: f.groupType,
             trip: { startDate: toYmd(f.startDate), endDate: toYmd(f.endDate), budget: f.budget },
+            tripCurrency: f.groupType === "trip"
+                ? { defaultExpenseCurrency: f.defaultExpenseCurrency === f.currency ? null : f.defaultExpenseCurrency, tripTimezone: f.tripTimezone }
+                : null,
         });
         try {
             setSaving(true);
@@ -181,9 +187,29 @@ export default function GroupSettingsSheet({ visible, group, hasExpenses: hasExp
                     </View>
                 ))}
 
+                {f.groupType === "trip" && section("Trip currency", (
+                    <View style={[styles.card, styles.cardPad, { gap: 18 }]} testID="trip-currency">
+                        <View>
+                            <Text style={styles.rowTitle}>Expenses usually paid in</Text>
+                            <Text style={styles.hint}>{`Add expense starts in this. Balances stay in ${f.currency}.`}</Text>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 8 }}>
+                                {[f.currency, ...EXPENSE_CURRENCIES.filter((c) => c !== f.currency)]
+                                    .map((c) => chip(c, f.defaultExpenseCurrency === c, () => set({ defaultExpenseCurrency: c }), `exp-${c}`))}
+                            </ScrollView>
+                        </View>
+                        <View>
+                            <Text style={styles.rowTitle}>Trip time zone</Text>
+                            <Text style={styles.hint}>Expense dates and exchange rates follow this calendar.</Text>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 8 }}>
+                                {timeZoneOptions(f.tripTimezone).map((z) => chip(z.label, f.tripTimezone === z.key, () => set({ tripTimezone: z.key }), `tz-${z.key}`))}
+                            </ScrollView>
+                        </View>
+                    </View>
+                ))}
+
                 {section("Money", hasExpenses ? (
                     <View style={styles.card} testID="split-locked">
-                        {infoRow("Currency", f.currency)}
+                        {infoRow(f.groupType === "trip" ? "Settle in" : "Currency", f.currency)}
                         {infoRow("Default split", splitName, f.splitType === "equal")}
                         {f.splitType !== "equal" && members.map((m, i) => (
                             <View key={m._id} style={[styles.innerRow, i < members.length - 1 && styles.rowDivider]}>
@@ -197,9 +223,10 @@ export default function GroupSettingsSheet({ visible, group, hasExpenses: hasExp
                 ) : (
                     <View style={[styles.card, styles.cardPad, { gap: 18 }]}>
                         <View>
-                            <Text style={styles.rowTitle}>Currency</Text>
+                            <Text style={styles.rowTitle}>{f.groupType === "trip" ? "Settle in" : "Currency"}</Text>
+                            {f.groupType === "trip" ? <Text style={styles.hint}>Balances and settle-ups. Locked after the first expense.</Text> : null}
                             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingTop: 8 }}>
-                                {CURRENCIES.map((c) => chip(c, f.currency === c, () => set({ currency: c })))}
+                                {CURRENCIES.map((c) => chip(c, f.currency === c, () => set({ currency: c, ...(f.defaultExpenseCurrency === f.currency && { defaultExpenseCurrency: c }) })))}
                             </ScrollView>
                         </View>
 

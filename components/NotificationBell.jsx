@@ -8,7 +8,7 @@ import {
     BellOff,
     CheckCheck,
     ReceiptText,
-    Sparkles,
+    Megaphone,
     UsersRound,
     X,
 } from "lucide-react-native";
@@ -28,7 +28,7 @@ import { notificationTime } from "@/lib/notificationTime";
 
 const metaFor = (type, colors) => {
     // Tips look like any other notification, with their own small icon.
-    if (type === "promo") return { Icon: Sparkles, color: "#8B5CF6" };
+    if (type === "promo") return { Icon: Megaphone, color: "#8B5CF6" };
     if (type === "expense") {
         return { Icon: ReceiptText, color: colors.success };
     }

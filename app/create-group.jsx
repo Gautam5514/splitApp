@@ -11,6 +11,7 @@ import { PillButton, PillInput, ScreenHeader, useDesign } from "@/components/ui/
 import { api } from "@/lib/api";
 import { getGroupIcon } from "@/lib/groupIcons";
 import { CURRENCIES, GROUP_TYPES, PRIMARY_GROUP_TYPES, groupTypeMeta, suggestGroupName } from "@/lib/groupPresets";
+import { EXPENSE_CURRENCIES, deviceTimeZone, timeZoneOptions } from "@/lib/fx";
 import { addPeopleToGroup, describeAddResult, sharesToWeights, normalizePercents } from "@/lib/people";
 import ShareSplitEditor from "@/components/people/ShareSplitEditor";
 import PercentSplitEditor, { effectivePercents, percentTotal } from "@/components/people/PercentSplitEditor";
@@ -19,7 +20,7 @@ import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { CalendarDays, Camera, ChevronRight, Receipt, Sparkles, UserCheck, Wallet } from "lucide-react-native";
+import { CalendarDays, Camera, ChevronRight, Receipt, Shapes, UserCheck, Wallet } from "lucide-react-native";
 import { useState } from "react";
 import {
     Image,
@@ -76,6 +77,10 @@ export default function CreateGroupScreen() {
     const [datePicker, setDatePicker] = useState(null); // "start" | "end" | null
     const [budget, setBudget] = useState("");
     const [currency, setCurrency] = useState("INR");
+    // Trips: the currency bills are usually paid in (e.g. THB in Thailand) and
+    // the trip's calendar. Balances still settle in `currency`.
+    const [expenseCurrency, setExpenseCurrency] = useState("INR");
+    const [tripTimezone, setTripTimezone] = useState(deviceTimeZone());
     const [receiptRequired, setReceiptRequired] = useState(false);
     const [splitMode, setSplitMode] = useState("equal"); // "equal" | "shares" | "percent"
     const [percents, setPercents] = useState(null); // null = even split until edited
@@ -150,6 +155,10 @@ export default function CreateGroupScreen() {
             const body = { name: trimmed, groupType: type, icon: photo ? null : icon };
             if (type === "trip") body.trip = { startDate: toYmd(startDate), endDate: toYmd(endDate), budget: budget || null };
             body.settings = { currency, receiptRequired, joinApproval };
+            if (type === "trip") {
+                body.settings.defaultExpenseCurrency = expenseCurrency === currency ? null : expenseCurrency;
+                body.settings.tripTimezone = tripTimezone;
+            }
             // How expenses are split is decided here, once - not on every expense.
             if (splitMode === "shares") body.settings = { ...body.settings, defaultSplit: { type: "shares", weights: [] } };
 
@@ -290,7 +299,7 @@ export default function CreateGroupScreen() {
                                 </TouchableOpacity>
                                 <View style={{ flex: 1 }}>
                                     <PillInput
-                                        icon={<Sparkles size={17} color={colors.textSecondary} />}
+                                        icon={<Shapes size={17} color={colors.textSecondary} />}
                                         value={name}
                                         onChangeText={(v) => { setName(v.slice(0, MAX)); if (error) setError(""); }}
                                         placeholder={meta.namePlaceholder}
@@ -358,8 +367,19 @@ export default function CreateGroupScreen() {
                                 </View>
                             )}
 
-                            <SelectField label="Currency" value={currency} onChange={setCurrency}
-                                options={CURRENCIES.map((c) => ({ key: c, label: c }))} />
+                            <SelectField label={type === "trip" ? "Settle in" : "Currency"} value={currency}
+                                onChange={(c) => { setCurrency(c); if (expenseCurrency === currency) setExpenseCurrency(c); }}
+                                options={CURRENCIES.map((c) => ({ key: c, label: c, ...(type === "trip" && { hint: "Balances and settle-ups" }) }))} />
+                            {type === "trip" ? (
+                                <>
+                                    <SelectField label="Expenses usually paid in" value={expenseCurrency} onChange={setExpenseCurrency}
+                                        options={[currency, ...EXPENSE_CURRENCIES.filter((c) => c !== currency)].map((c) => ({
+                                            key: c, label: c, ...(c === currency && { hint: "Same as settle-in currency" }),
+                                        }))} />
+                                    <SelectField label="Trip time zone" value={tripTimezone} onChange={setTripTimezone}
+                                        options={timeZoneOptions(tripTimezone).map((z) => ({ key: z.key, label: z.label, hint: z.key }))} />
+                                </>
+                            ) : null}
 
                             <SelectField label="Split" value={splitMode} onChange={(v) => { setSplitMode(v); if (settingsError) setSettingsError(""); }}
                                 options={[
