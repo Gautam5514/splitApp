@@ -1,10 +1,11 @@
+import AppSwitch from "@/components/ui/AppSwitch";
 import { Block, ListRow, ScreenHeader, SectionLabel, useDesign } from "@/components/ui/Design";
 import { Text } from "@/components/ui/Typography";
 import { api } from "@/lib/api";
 import { Alert } from "@/lib/alert";
 import { Check } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const POLICIES = [
@@ -65,8 +66,7 @@ export default function PrivacyScreen() {
                     <Block padded={false}>
                         <ListRow title="Let people find me by email" subtitle="Off = only people you know, or an invite link, can reach you"
                             trailing={
-                                <Switch value={data.discoverableByEmail} onValueChange={(v) => save({ discoverableByEmail: v })}
-                                    trackColor={{ false: "#E5E7EB", true: colors.primary }} thumbColor="#fff" ios_backgroundColor="#E5E7EB" />
+                                <AppSwitch value={data.discoverableByEmail} onValueChange={(v) => save({ discoverableByEmail: v })} />
                             } />
                     </Block>
 

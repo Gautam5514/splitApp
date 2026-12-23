@@ -1,3 +1,4 @@
+import AppSwitch from "@/components/ui/AppSwitch";
 import { SCREEN_GUTTER } from "@/constants/layout";
 import { PillButton, PillInput, ScreenHeader, SectionLabel } from "@/components/ui/Design";
 import { useTheme } from "@/context/ThemeContext";
@@ -11,7 +12,7 @@ import { Check } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { LinearGradient as ExpoLinearGradient } from "expo-linear-gradient";
 import { Alert } from "@/lib/alert";
-import { Platform, ScrollView, StatusBar, StyleSheet, Switch, TouchableOpacity, View } from "react-native";
+import { Platform, ScrollView, StatusBar, StyleSheet, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/ui/Typography";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -193,7 +194,7 @@ function OptionRow({ styles, colors, label, hint, value, onChange }) {
                 <Text style={styles.optionLabel}>{label}</Text>
                 <Text style={styles.optionHint}>{hint}</Text>
             </View>
-            <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.primary, false: colors.border }} thumbColor="#FFFFFF" />
+            <AppSwitch value={value} onValueChange={onChange} />
         </View>
     );
 }

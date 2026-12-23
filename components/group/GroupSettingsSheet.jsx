@@ -1,3 +1,4 @@
+import AppSwitch from "@/components/ui/AppSwitch";
 import BottomSheet from "@/components/ui/BottomSheet";
 import { PillButton, PillInput, useDesign } from "@/components/ui/Design";
 import { Text } from "@/components/ui/Typography";
@@ -10,7 +11,7 @@ import { EXPENSE_CURRENCIES, deviceTimeZone, timeZoneOptions } from "@/lib/fx";
 import { X } from "lucide-react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useEffect, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Switch, TextInput as RNTextInput, TouchableOpacity, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, TextInput as RNTextInput, TouchableOpacity, View } from "react-native";
 
 const toYmd = (d) => (d ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : null);
 const fmtDay = (d) => (d ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null);
@@ -111,7 +112,7 @@ export default function GroupSettingsSheet({ visible, group, hasExpenses: hasExp
                 <Text style={styles.rowTitle}>{label}</Text>
                 <Text style={styles.hint}>{hint}</Text>
             </View>
-            <Switch value={value} onValueChange={onChange} trackColor={{ false: "#E5E7EB", true: colors.primary }} thumbColor="#fff" ios_backgroundColor="#E5E7EB" />
+            <AppSwitch value={value} onValueChange={onChange} />
         </View>
     );
 

@@ -1,3 +1,4 @@
+import AppSwitch from "@/components/ui/AppSwitch";
 import { useBottomSpacing } from "@/hooks/useSafeSpacing";
 import { Alert } from "@/lib/alert";
 import { SCREEN_GUTTER } from "@/constants/layout";
@@ -29,7 +30,6 @@ import {
     ScrollView,
     StatusBar,
     StyleSheet,
-    Switch,
     TouchableOpacity,
     View,
 } from "react-native";
@@ -396,16 +396,14 @@ export default function CreateGroupScreen() {
                                         <View style={styles.panelTitleRow}><Receipt size={14} color={colors.primary} /><Text style={styles.panelTitle}>Receipt required</Text></View>
                                         <Text style={styles.hint}>Every expense must have a bill photo</Text>
                                     </View>
-                                    <Switch value={receiptRequired} onValueChange={setReceiptRequired}
-                                        trackColor={{ false: "#E5E7EB", true: colors.primary }} thumbColor="#fff" ios_backgroundColor="#E5E7EB" />
+                                    <AppSwitch value={receiptRequired} onValueChange={setReceiptRequired} />
                                 </View>
                                 <View style={[styles.switchRow, { marginTop: 14 }]}>
                                     <View style={{ flex: 1 }}>
                                         <View style={styles.panelTitleRow}><UserCheck size={14} color={colors.primary} /><Text style={styles.panelTitle}>Approve people who join by link</Text></View>
                                         <Text style={styles.hint}>Link joins wait for your OK</Text>
                                     </View>
-                                    <Switch value={joinApproval} onValueChange={setJoinApproval}
-                                        trackColor={{ false: "#E5E7EB", true: colors.primary }} thumbColor="#fff" ios_backgroundColor="#E5E7EB" />
+                                    <AppSwitch value={joinApproval} onValueChange={setJoinApproval} />
                                 </View>
                             </View>
 

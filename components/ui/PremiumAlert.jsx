@@ -184,7 +184,8 @@ export function PremiumAlertProvider({ children }) {
                                         <Text
                                             style={[
                                                 styles.btnText,
-                                                (isPrimary || isDestructive) && { color: "#FFFFFF" },
+                                                isDestructive && { color: "#FFFFFF" },
+                                                isPrimary && { color: colors.onPrimary },
                                                 isCancel && { color: colors.text },
                                             ]}
                                         >
